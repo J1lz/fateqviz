@@ -12,6 +12,7 @@
     "test": "electron-vite build && vitest run",
     "smoke:dev": "node scripts/smoke-dev.mjs",
     "typecheck": "tsc --noEmit",
+    "screenshots": "node scripts/screenshots.mjs",
     "notices": "node scripts/notices.mjs"
   },
   "devDependencies": {

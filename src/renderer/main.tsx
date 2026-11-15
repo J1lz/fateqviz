@@ -9,18 +9,6 @@ import '@fontsource/literata/latin-700.css'
 import '@fontsource/literata/cyrillic-700.css'
 import './styles/tokens.css'
 import './styles/global.css'
-import { countLabel } from '../shared/countLabel'
-import { APP_NAME } from '../shared/appName'
-import { TitleBar } from './components/TitleBar'
-import { DevDbPanel } from './components/DevDbPanel'
+import { App } from './App'
 
-createRoot(document.getElementById('root')!).render(
-  <div className="app">
-    <TitleBar />
-    <main className="content">
-      <h1>{APP_NAME}</h1>
-      <p>Your offline flashcard workshop. {countLabel(0)} so far.</p>
-      <DevDbPanel />
-    </main>
-  </div>
-)
+createRoot(document.getElementById('root')!).render(<App />)

@@ -41,11 +41,21 @@ Tick a box only after running the check.
 - [x] `npm run notices` includes better-sqlite3, two runs byte-identical
 - [x] npm run typecheck and npm test green three runs in a row
 - [x] Real %APPDATA%\Fateqviz untouched by tests and dev runs (file listing compared before and after)
-- [ ] Look of the temporary database panel (to verify by the user)
-- [ ] Manual restart check: create a set with the button in `npm run dev`, close, start again, the set is still listed (to verify by the user)
+- [x] Look of the temporary database panel (superseded by stage 2: the panel is removed)
+- [x] Manual restart check: create a set with the button in `npm run dev`, close, start again, the set is still listed (confirmed by the user)
 
 ## Stage 2: Sets list and editor
-- [ ] 
+- [x] Home page lists sets as deck tiles, empty state with a button, DevDbPanel removed (smoke, executed)
+- [x] Create, edit, delete sets; add, edit, delete, reorder cards (smoke launch 1 and 2, executed)
+- [x] Persistence across two Electron launches with a temp FATEQVIZ_DATA_DIR (smoke, executed)
+- [x] Delete asks via ConfirmDialog, cancel keeps the set, confirm removes it (smoke, executed)
+- [x] Dialog a11y: role, aria-modal, label, focus in, Tab trap, Escape, focus return (smoke, executed)
+- [x] Russian plurals and string tables, draft and error logic (unit tests)
+- [x] typecheck and npm test green three runs in a row; notices unchanged; dev x3 and smoke:dev x3
+- [x] Real %APPDATA%\Fateqviz unchanged (count, listing hash, sha256 of the db)
+- [x] Screenshots written to docs/design/screens (home, empty, editor, confirm)
+- [ ] Visual check of the screens against the reference (to verify by the user)
+- [ ] Manual restart check in `npm run dev` with real data (to verify by the user)
 
 ## Stage 3: Folders
 - [ ] 
