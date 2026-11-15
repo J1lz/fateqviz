@@ -2,6 +2,10 @@
 
 Tick a box only after running the check.
 
+## Agent environment (Antigravity)
+- [x] AGENTS.md exists and is guarded by a test (tests/agents.test.ts)
+- [ ] A first prompt was executed in Antigravity and it followed the rules (no commit, temp data folder) (to verify by the user)
+
 ## Stage 0a: Repo and scaffold
 - [x] npm install works
 - [x] npm run dev opens a window titled Fateqviz

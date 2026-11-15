@@ -1,5 +1,7 @@
 # Fateqviz
 
+AI agents: read AGENTS.md first.
+
 Fateqviz is an offline desktop flashcard app for Windows. Create sets of cards and study them. It needs no account and makes no network requests. Current stage: 2 (home page with deck tiles and a set editor: create, edit, delete sets, add, edit, delete and reorder cards, on top of the SQLite layer from stage 1). Earlier: name and identity (`docs/NAME-CHECK.md`, `npm run notices`).
 
 See `docs/PLAN.md` for the full plan.

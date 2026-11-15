@@ -1,3 +1,39 @@
+# Шаг 2.1: AGENTS.md для агентов (Antigravity)
+
+## Что сделано
+- Создан `AGENTS.md` (английский, 69 строк, без длинных тире, без номера этапа и без числа тестов). Разделы: Project, Who does what, Session start, Commands, Hard rules, Code map, Report format.
+- Commands: все 7 скриптов из package.json (dev, build, test, smoke:dev, typecheck, screenshots, notices) с описанием и примерным временем; `npm test` описан как `electron-vite build`, затем `vitest run` с двумя запусками Electron (smoke). Добавлена команда PowerShell для `npm run dev` с временной FATEQVIZ_DATA_DIR и заметка: код выхода Electron 2147483651 с пустым stderr означает блокировку песочницей оболочки.
+- Hard rules: 11 правил из промпта переписаны в 15 коротких пунктов (часть правил разбита на два пункта, плюс "только разрешенные файлы").
+- Создан `tests/agents.test.ts` (6 тестов, обычный Vitest, без Electron). Проверяет: файл есть и короче 120 строк; нет длинного тире; есть FATEQVIZ_DATA_DIR, STEP_REPORT.md, docs/PLAN.md, strings.ts, tokens.css и "never commit" (без учета регистра); каждый `npm run <имя>` и `npm test` из файла есть в scripts; каждый из dev, test, smoke:dev, notices, typecheck, screenshots упомянут; каждый путь `src/...`, `docs/...`, `scripts/...`, `tests/...` в обратных кавычках существует (кроме шаблонов со `*`).
+- README.md: строка "AI agents: read AGENTS.md first." под заголовком. docs/CHECKLIST.md: блок "Agent environment (Antigravity)", первый пункт отмечен после прохождения теста, второй не отмечен (to verify by the user).
+
+## Проверка защиты (выполнено)
+- Поломка 1: FATEQVIZ_DATA_DIR заменен на THE_DATA_VAR. Результат: `tests/agents.test.ts (6 tests | 1 failed)`, `FAIL ... > mentions the key rules and files`, `AssertionError: FATEQVIZ_DATA_DIR: expected '# AGENTS.md...' to contain 'FATEQVIZ_DATA_DIR'`.
+- Восстановлено: `Test Files 1 passed (1)`, `Tests 6 passed (6)`.
+- Поломка 2: добавлена строка с `npm run lint:all`. Результат: `Tests 1 failed | 5 passed (6)`, `FAIL ... > every npm command it mentions exists in package.json`, `AssertionError: npm run lint:all: expected [ 'dev', 'build', 'test', …(4) ] to include 'lint:all'`.
+- Восстановлено: `Tests 6 passed (6)`; хеш AGENTS.md совпал с исходным (True).
+
+## Результаты тестов (выполнено)
+- База до изменений: 8 файлов, 90 тестов, зеленые.
+- `npm run typecheck` чисто. `npm test` три раза подряд: `Test Files 9 passed (9)`, `Tests 96 passed (96)` (+1 файл, +6 тестов). Еще три прогона до этого тоже 9 файлов зеленые.
+- В песочнице агента smoke-тест падает (Electron выходит с кодом 2147483651, stderr пустой), поэтому полные прогоны `npm test` шли вне песочницы. Тесты не менялись.
+
+## Реальная папка данных
+%APPDATA%\Fateqviz до и после: 180 файлов, хеш списка путей e349850a...0924, sha256 fateqviz.db ba5616b4...47b4. Идентичны. Приложение запускалось только через `npm test` (smoke с временной FATEQVIZ_DATA_DIR).
+
+## Процессы
+После прогонов процессов electron и node от моих запусков нет. Найден один процесс electron.exe (PID 30152, сетевой сервис, `--user-data-dir=...\Roaming\Fateqviz`), запущен в 23:51:57, до начала этой сессии: это прежний запуск пользователя, я его не трогал. Узлы node: только MCP-серверы среды, не проекта.
+
+## Выполнено и только прочитано
+- Выполнено: npm test (база и 3+3 прогона), typecheck, vitest для agents.test.ts (поломки и восстановления), снимки папки данных, проверка процессов, git status, git diff --stat, grep длинного тире (0).
+- Только прочитано: package.json, структура src, tests, scripts, docs, README, CHECKLIST, верх STEP_REPORT, начала скриптов. smoke:dev, screenshots, notices, dev, build отдельно не запускал: время для них в AGENTS.md примерное.
+- Изменены только AGENTS.md, tests/agents.test.ts, README.md, docs/CHECKLIST.md, STEP_REPORT.md. Не коммитил, bundle нет.
+
+## Не проверено
+- Что Antigravity реально следует AGENTS.md в следующем промпте (пункт чек-листа за пользователем).
+
+---
+
 # Этап 2: список наборов и редактор
 
 ## Что сделано
