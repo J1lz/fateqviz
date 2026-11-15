@@ -17,9 +17,9 @@ Tick a box only after running the check.
 - [x] CSP has font-src 'self', page fetch to the internet is rejected (smoke test)
 - [x] Contrast of token pairs at least 4.5 (unit test)
 - [x] npm run typecheck and npm test green three runs in a row
-- [ ] Visual look of bar, buttons, notches, fonts (to verify by the user)
-- [ ] Pressed state and focus outline look right (to verify by the user)
-- [ ] Double click on the empty bar maximizes (to verify by the user)
+- [x] Visual look of bar, buttons, notches, fonts (to verify by the user)
+- [x] Pressed state and focus outline look right (to verify by the user)
+- [x] Double click on the empty bar maximizes (to verify by the user)
 
 ## Stage 0b: Name and identity
 - [ ] 
