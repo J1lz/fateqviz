@@ -1,27 +1,42 @@
 :root {
-  --color-bg: #d8c29a;
-  --color-paper: #f6ebd3;
-  --color-ink: #2b1b12;
-  --color-ink-soft: #5a4636;
-  --color-accent: #7a2e1d;
-  --color-gold: #e3b23c;
-  --color-success: #2f6b3a;
-  --color-error: #a8321f;
+  --color-bg: #D8C29A;
+  --color-paper: #F5EAD0;
+  --color-ink: #2B1F17;
+  --color-ink-soft: #5B4636;
+  --color-accent: #1E6B73;
+  --color-gold: #E3AE3F;
+  --color-success: #236B46;
+  --color-error: #A3262A;
 
   --font-display: 'Yeseva One', Georgia, serif;
-  --font-accent: 'Underdog', Georgia, serif;
-  --font-body: 'Literata', Georgia, serif;
+  --font-accent: 'Underdog', 'Yeseva One', Georgia, serif;
+  --font-body: 'Literata', 'PT Serif', Georgia, serif;
 
   --border-frame: 4px solid var(--color-ink);
+  --border-input: 2px solid var(--color-ink);
+  --border-divider: 1.5px solid var(--color-ink-soft);
+
   --shadow-press: 2px 2px 0 var(--color-ink);
+  --shadow-card: 4px 4px 0 var(--color-ink);
+  --shadow-button: 3px 3px 0 var(--color-ink);
 
   --radius-sm: 6px;
   --radius-md: 12px;
   --radius-lg: 20px;
+  --radius-card: 14px;
+  --radius-button: 999px;
+  --radius-input: 8px;
 
   --dur-fast: 120ms;
   --dur-base: 240ms;
   --dur-slow: 480ms;
+  --dur-flip: 450ms;
+  --ease-flip: cubic-bezier(.3, 1.4, .5, 1);
+  --dur-correct: 280ms;
+  --dur-wrong: 360ms;
+  --dur-transition: 220ms;
+  --dur-boil-tick: 120ms;
+  --dur-grain: 2400ms;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -29,5 +44,11 @@
     --dur-fast: 0ms;
     --dur-base: 0ms;
     --dur-slow: 0ms;
+    --dur-flip: 0ms;
+    --dur-correct: 0ms;
+    --dur-wrong: 0ms;
+    --dur-transition: 0ms;
+    --dur-boil-tick: 0ms;
+    --dur-grain: 0ms;
   }
 }

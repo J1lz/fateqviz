@@ -39,6 +39,25 @@ describe('tokens.css contrast (WCAG, min 4.5)', () => {
   })
 })
 
+describe('docs/PLAN.md visual style (drift guard)', () => {
+  const plan = readFileSync(resolve(root, 'docs/PLAN.md'), 'utf8')
+  const start = plan.indexOf('**Visual style')
+  const section = start < 0 ? '' : plan.slice(start).split(/\n## /)[0]
+  it('has a Visual style section', () => {
+    expect(section).not.toBe('')
+  })
+  it('every listed hex color matches the same-named token', () => {
+    const listed = [...section.matchAll(/--color-([a-z-]+)\s+(#[0-9a-fA-F]{6})/g)]
+    expect(listed.length).toBe(8)
+    for (const [, name, h] of listed) expect(h.toLowerCase(), name).toBe(hex(name).toLowerCase())
+  })
+  it('every --dur-* token is zeroed under prefers-reduced-motion', () => {
+    const block = tokens.slice(tokens.indexOf('prefers-reduced-motion'))
+    const all = [...tokens.matchAll(/--(dur-[a-z-]+):/g)].map((m) => m[1])
+    for (const d of new Set(all)) expect(block, d).toMatch(new RegExp(`--${d}:\\s*0ms`))
+  })
+})
+
 describe('fonts', () => {
   const main = readFileSync(resolve(root, 'src/renderer/main.tsx'), 'utf8')
   const imports = [...main.matchAll(/import '(@fontsource\/[^']+\.css)'/g)].map((m) => m[1])

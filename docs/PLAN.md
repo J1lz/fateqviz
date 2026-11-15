@@ -57,10 +57,18 @@ Decision: **A**. Reason: one language, most AI-friendly, simplest setup and inst
 **Project layout:** `src/main` (Electron main, DB, IPC), `src/preload`, `src/renderer` (React: `pages`, `components`, `features/{sets,study,import,stats}`), `src/shared` (types, pure learning logic, unit-tested), `tests/`, `docs/`, `assets/` (original art), `THIRD-PARTY-NOTICES.md`, `LICENSE`.
 **Backup/export:** zip containing `data.json` (schema version, folders, sets, cards, state, logs) and `media/`. Own JSON format, versioned, documented in docs/FORMAT.md.
 
+**Visual style (decided 2026-11-15):** Faithful 1930s variant. Inspiration is the era only (1930s cartoon title cards, WPA circus and vaudeville posters, cream paper, thick ink outlines, film grain). No asset, character, logo, sprite, font or music of any existing game or studio; reference sites are used for ideas only and no image from them is copied into the repo.
+- Tokens in src/renderer/styles/tokens.css: --color-bg #D8C29A, --color-paper #F5EAD0, --color-ink #2B1F17, --color-ink-soft #5B4636, --color-accent #1E6B73, --color-gold #E3AE3F (decoration only), --color-success #236B46, --color-error #A3262A. Contrast on paper: ink 13.4, ink-soft 7.4, accent 5.16, success 5.38, error 6.12. Accent and error text only on paper, never on the backdrop.
+- Fonts (SIL OFL, bundled locally via @fontsource): Yeseva One (headings), Underdog (stamps and accents), Literata (card and UI text).
+- Frame and shapes: 4px ink outline, hard offset shadows without blur, card radius 14px, pill buttons.
+- Reading area rule: card text, answer options and input fields sit on flat paper color. Grain, halftone, wobble (SVG displacement) and boil are allowed only on the backdrop, frames, headings and deck covers. The title bar stays flat and crisp. No script fonts and no text shadows on card text. Correct and wrong states always carry an icon, never color alone.
+- Motion: card flip 450ms with slight overshoot, correct 280ms spring plus stamp, wrong 360ms shake, transitions 220ms, all off under prefers-reduced-motion.
+- Window: frameless Electron window with a custom title bar; Windows 11 snap-layout hover on the maximize button is lost. Fallback: titleBarStyle 'hidden' with titleBarOverlay colored from the tokens.
+
 ## 4. Legal-safety section
 **Checklist (each item is checked at stage 0 and again before release):**
 1. [ ] Copy functions and ideas only. No Quizlet name, logo, brand colors as identity, pixel-copied layout, icons, fonts, sounds, texts, help articles, code or user sets.
-2. [ ] Original name and visual identity (own palette, own logo made by user or CC0 source, own icons).
+2. [ ] Original name and visual identity (own palette, own logo made by user or CC0 source, own icons). The era-inspired style uses no asset, character, logo, font or music of any existing game or cartoon.
 3. [ ] Name check (stage 0b): search USPTO TESS/Trademark Search, EUIPO TMview, WIPO Global Brand Database, Russian Rospatent FIPS, Microsoft Store, Google Play, Apple App Store, GitHub, plus a domain check. Reject names similar to Quizlet, Quizlet-like prefixes, or any existing study app. Record date and result in docs/NAME-CHECK.md. This is a risk reduction step, not legal advice; ask a lawyer before commercial release.
 4. [ ] No scraping, no Quizlet API (public or private), no reverse engineering of the site or apps. App contains no Quizlet URL calls. Network access is blocked by default (CSP and no fetch code), verified in testing.
 5. [ ] Import only from user-owned files. How a user moves their own data: the user opens their own set on the Quizlet website in a browser, uses Quizlet's own Export (or copies the text), saves it as a .txt/.csv file, then picks that file in CardForge (Import dialog, choose separators). CardForge never contacts Quizlet. The import dialog states that the user must only import content they own or have rights to. Imported images are not supported (Quizlet does not export them either).
@@ -77,11 +85,13 @@ Decision: **A**. Reason: one language, most AI-friendly, simplest setup and inst
 
 ## 5. Stages
 Size: S = small, M = medium. Each stage fits one Claude Code session. Each acceptance criterion (AC) is checkable by launching the app (`npm run dev`) or running `npm test`.
+All UI stages (2 to 15) use the tokens from stage 0c and follow the reading area rule in section 3.
 
 | # | Stage | Goal and features | Files/modules | Acceptance criteria (run the app) | Size | Risks |
 |---|---|---|---|---|---|---|
 | 0a | Repo and scaffold | Git repo, Electron+Vite+React+TS, Vitest, LICENSE (MIT), README, docs folder | root config, `src/main`, `src/renderer` | `npm run dev` opens a window titled with the working name; `npm test` passes 1 sample test | S | Node version mismatch; pin versions |
 | 0b | Name and identity | Run name check, pick name, palette, simple original logo (SVG by agent or CC0), license table file, notices script | `docs/NAME-CHECK.md`, `assets/`, `THIRD-PARTY-NOTICES.md`, `docs/LICENSES.md` | Window shows new name and logo; NAME-CHECK.md lists every database searched with result; `npm run notices` produces file | S | Name clash; user decides |
+| 0c | Style tokens and window frame | Style tokens, bundled OFL fonts, frameless window with custom title bar | `src/renderer/styles/tokens.css`, `src/renderer/components/TitleBar*`, `src/renderer/strings.ts` | Frameless window, drag works, three buttons work, fonts render offline, tests pass | S | i18n library only at stage 13, so strings.ts is used until then |
 | 1 | Database layer | SQLite + migrations + repository functions for sets/cards/folders | `src/main/db/*` | Create a set in the dev UI button, restart app, set still there | M | better-sqlite3 rebuild for Electron |
 | 2 | Sets list and editor | Home page, create/edit/delete set, add/delete/reorder cards | `features/sets/*` | Create a set with 5 cards, edit one, delete one, reorder by buttons; changes persist after restart | M | Form state bugs |
 | 3 | Folders | Create/rename/delete folders, move sets | `features/sets/folders*` | Make folder, move set into it, delete folder asks confirmation and keeps sets | S | Delete semantics |
@@ -118,6 +128,7 @@ Common prefix for every task: "Read docs/PLAN.md sections 3 to 5, implement ONLY
 
 - **0a:** "Stage 0a: initialize git, create an Electron + Vite + React + TypeScript project with Vitest, an MIT LICENSE, README and the folder layout from section 3. Do not add features. Show me how to run it."
 - **0b:** "Stage 0b: help me check the working name against the databases listed in section 4 item 3 by giving me search links and a table to fill; then apply the chosen name, an original SVG logo and palette; add an npm script that generates THIRD-PARTY-NOTICES.md."
+- **0c:** "Stage 0c: add the style tokens from section 3 (tokens.css), bundle the OFL fonts via @fontsource, make the window frameless with a custom title bar (drag area, minimize, maximize, close), keep UI strings in strings.ts, and add tests for token contrast and font files."
 - **1:** "Stage 1: add SQLite (better-sqlite3), the schema from section 3, migrations by user_version, repository functions for folders, sets and cards, IPC to the renderer, and a temporary button proving persistence."
 - **2:** "Stage 2: build the home page with the set list and the set editor (create, edit, delete sets; add, edit, delete, reorder cards)."
 - **3:** "Stage 3: add folders (create, rename, delete with confirmation, move sets in and out)."
