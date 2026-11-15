@@ -1,6 +1,6 @@
 # Fateqviz
 
-Fateqviz is an offline desktop flashcard app for Windows. Create sets of cards and study them. It needs no account and makes no network requests. Current stage: 0b (name and identity done: logo, name check in `docs/NAME-CHECK.md`, `npm run notices`). Only the scaffold and window frame exist so far.
+Fateqviz is an offline desktop flashcard app for Windows. Create sets of cards and study them. It needs no account and makes no network requests. Current stage: 1 (database layer: SQLite via better-sqlite3, migrations, repositories, typed IPC, and a temporary panel on the home page that proves persistence). Earlier: name and identity (`docs/NAME-CHECK.md`, `npm run notices`).
 
 See `docs/PLAN.md` for the full plan.
 
@@ -18,3 +18,6 @@ npm run notices # regenerates THIRD-PARTY-NOTICES.md
 
 ## License
 MIT, see `LICENSE`. Dependency licenses: `docs/LICENSES.md`.
+
+## Data folder and tests
+The database is `fateqviz.db` in the Electron user data folder (`%APPDATA%\Fateqviz`). Set `FATEQVIZ_DATA_DIR` to use another folder; tests and smoke runs always do, so they never touch real data. better-sqlite3 ships one N-API prebuilt binary that loads in both Node (Vitest) and Electron, so tests use the real driver and no native rebuild step exists.

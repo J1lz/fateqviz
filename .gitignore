@@ -8,3 +8,8 @@ release/
 Thumbs.db
 desktop.ini
 *.log
+
+*.db
+*.db-wal
+*.db-shm
+backups/

@@ -12,6 +12,7 @@ import './styles/global.css'
 import { countLabel } from '../shared/countLabel'
 import { APP_NAME } from '../shared/appName'
 import { TitleBar } from './components/TitleBar'
+import { DevDbPanel } from './components/DevDbPanel'
 
 createRoot(document.getElementById('root')!).render(
   <div className="app">
@@ -19,6 +20,7 @@ createRoot(document.getElementById('root')!).render(
     <main className="content">
       <h1>{APP_NAME}</h1>
       <p>Your offline flashcard workshop. {countLabel(0)} so far.</p>
+      <DevDbPanel />
     </main>
   </div>
 )

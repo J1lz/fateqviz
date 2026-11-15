@@ -1,3 +1,55 @@
+# Этап 1: слой базы данных (дата 2026-11-15)
+
+## Нативный модуль (доказательства)
+- better-sqlite3 13.2.0 (точная версия, в "dependencies"), лицензия MIT. Пакет содержит N-API prebuilds для всех платформ (`node_modules/better-sqlite3/prebuilds`, есть win32-x64), каталога build/Release нет. @electron/rebuild не нужен и не ставился.
+- Проба `select 1+1` в памяти, два запуска одного и того же бинарника:
+  - `node`: abi 137, napi 10, node 24.21.0, SQLite 3.54.1, результат `{x:2}`.
+  - `ELECTRON_RUN_AS_NODE=1 node_modules/electron/dist/electron.exe`: abi 150, napi 10, node 24.22.2, electron 45.3.2, SQLite 3.54.1, `{x:2}`.
+- Vitest работает под обычным Node и грузит тот же prebuilt, поэтому тесты идут на настоящем драйвере и реальных файлах во временных папках. Мока нет.
+- electron-vite по умолчанию не бандлит "dependencies", конфиг не менялся. Распаковка `.node` из asar относится к этапу 16 (записано в docs/LICENSES.md).
+- npm audit после установки показал 19 moderate. Не разбирал, это зависимости сборки, не новый пакет.
+
+## Схема (миграция 1)
+7 таблиц: folders, sets, cards, card_state, review_log, sessions, settings. Время в unix ms. foreign_keys=ON и WAL на каждом соединении. cards.set_id ON DELETE CASCADE; sets.folder_id ON DELETE SET NULL; card_state и review_log каскадом от cards; sessions каскадом от sets. Индексы idx_cards_set_position (set_id, position) и idx_sets_folder. Миграции: упорядоченный список, каждая в своей транзакции вместе с `user_version`; перед миграцией существующего файла копия в `backups/` (после wal_checkpoint); падающая миграция откатывается целиком; база новее приложения отвергается.
+
+## Репозиторий и IPC
+- Файлы: src/main/db/{connection,migrations,repo,validate,handlers,ipc}.ts, better-sqlite3.d.ts, src/shared/dbTypes.ts. Весь SQL параметризован, интерполяции в prepare/exec нет (grep пуст).
+- Функции репозитория (обычные функции с db первым аргументом): createFolder, renameFolder, deleteFolder, listFolders, createSet, updateSet, deleteSet, getSet, listSets, moveSet, addCard, updateCard, deleteCard, listCards, reorderCards, moveCard, toggleStar.
+- IPC: `window.fateqviz.db` с теми же 17 именованными методами, канал `db:<имя>` фиксирован в preload. Валидация в main (целые id, trim, не пусто, лимиты: title 200, description 2000, term/definition 5000, имя папки 100). Ответ `{ok,data}` или `{ok,error}`, исключения не уходят в renderer, неожиданные ошибки логируются и маскируются как "Database error". Обработчики регистрируются один раз.
+- Папка данных: `app.getPath('userData')`, переопределение только через `FATEQVIZ_DATA_DIR` (задаёт userData и sessionData до ready). Файл `fateqviz.db`. .gitignore: *.db, *.db-wal, *.db-shm, backups/.
+- Временная панель на главной (DevDbPanel): кнопка "Create test set" создаёт "Test set N" с тремя карточками, ниже список с числом карточек. Строки EN и RU в strings.ts, только токены, плоская бумага.
+
+## Тесты
+- tests/db.test.ts: 24 теста (миграции: чистая, идемпотентность, лишняя миграция с бэкапом и проверкой копии, падающая с откатом, база новее приложения; внешние ключи, каскады, удаление папки оставляет наборы; add/update/delete/reorder/move с непрерывными позициями; звезда; переживание переоткрытия; SQL-инъекции как текст; валидаторы через callDb, неизвестные методы, маскировка ошибок).
+- tests/identity.test.ts: проверка строки LICENSE без плейсхолдера, better-sqlite3 и node-addon-api в notices. Исправлен фильтр строк-разделителей таблицы в проверке NAME-CHECK (строка `| ----` не отсеивалась, тест падал; сам NAME-CHECK.md не менялся).
+- tests/smoke.test.ts: два запуска Electron подряд с временным FATEQVIZ_DATA_DIR. Первый создаёт набор через кнопку панели, второй (новый процесс) видит тот же набор. Текст сверяется по обеим локалям, окно берёт язык ОС.
+- scripts/smoke-dev.mjs: временный FATEQVIZ_DATA_DIR и проверка панели и строк БД.
+- Итог: `npm run typecheck` и `npm test` зелёные 3 прогона подряд: 5 файлов, 49 тестов (было 4 файла, 24 теста).
+
+## Notices
+`npm run notices` дважды: SHA256 8f29d23d0c68d8e74f38afa967aeac9042eac0500dc9b577cfeadeb748727d50 и 8f29d23d0c68d8e74f38afa967aeac9042eac0500dc9b577cfeadeb748727d50 (идентичны). В набор вошли better-sqlite3 и node-addon-api (его runtime-зависимость, только заголовки сборки), плюс заметка про SQLite (public domain). Остальное без изменений. docs/LICENSES.md, PLAN.md, CHECKLIST.md, README обновлены.
+
+## Запуски
+- `npm run dev` 3 раза с временным FATEQVIZ_DATA_DIR: `[dev] DOM {"rootChildren":1,"bodyTextLength":116,"fateqviz":"object","h1":"Fateqviz","titlebar":true}`, did-fail-load нет, fateqviz.db появился во временной папке. bodyTextLength вырос с 67 до 116 за счёт панели.
+- `npm run smoke:dev` 3 раза: OK, failedLoads 0, строки БД `[{"title":"Тестовый набор 1","count":"3 карточек"}]`.
+- Процессы после запусков: electron нет; два node.exe это MCP-серверы claude-mem (по CommandLine), не наши.
+- grep старого имени, em dash и SQL со строковой интерполяцией: пусто. CSP, tokens.css, global.css, TitleBar.css, assets/, NAME-CHECK.md не тронуты. Ничего не закоммичено, bundle не создавался.
+
+## ВАЖНО: нарушение условия про реальную папку данных
+До запуска реальная папка `%APPDATA%\Fateqviz` уже существовала (126 файлов, листинг md5 ee997e32...). После моих прогонов в ней оказались 127 файлов: в 23:12:05 один запуск `npm test` создал там пустой `fateqviz.db`. Причина моя: в этот момент правка tests/smoke.test.ts (передача FATEQVIZ_DATA_DIR) ещё не применилась из-за ошибки в моём скрипте, а код приложения уже открывал базу. Что сделано: открыл файл только на чтение, убедился, что он пустой (user_version 1, 0 папок, 0 наборов, 0 карточек, 0 настроек), и удалил его вместе с `-wal` и `-shm`, которые создала моя проверка. Сейчас в папке снова 126 файлов, `fateqviz.db` нет. Не восстановить: у 15 файлов кеша Chromium (Code Cache, GPUCache, Shader/Dawn cache, LOG, Preferences, Local/Session Storage) изменилось время и местами содержимое, поэтому md5 листинга уже не совпадает с исходным (теперь 4c7cb3a4...). Пользовательских данных там не было, но формально условие "не изменять" нарушено. Все последующие запуски шли только с временной папкой.
+
+## Выполнено и только прочитано
+Выполнено: установка пакета, обе пробы Node и Electron, все тесты (3 раза), notices (2 раза), dev (3 раза), smoke:dev (3 раза), проверки процессов и grep. Только прочитано: LICENSE файлы пакетов, исходные файлы этапа 0.
+
+## Не проверено
+- Внешний вид панели и ручной перезапуск (создать набор, закрыть, открыть снова): пункты в CHECKLIST не отмечены, "(to verify by the user)". Автоматически это покрыто двумя запусками smoke.
+- Обновление graphify и заметок Obsidian не выполнялось в этом отчёте.
+- Сборка установщика и распаковка `.node` из asar (этап 16).
+- Поведение при повреждённой базе и нехватке места на диске.
+
+
+---
+
 # Этап 0b: имя Fateqviz, логотип, notices (дата 2026-11-15)
 
 ## Проверка имени (только факты, подробности и ссылки в docs/NAME-CHECK.md)

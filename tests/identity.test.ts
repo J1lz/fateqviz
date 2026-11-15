@@ -48,14 +48,20 @@ describe('identity', () => {
     }
     expect(doc).toContain('This is a risk reduction step, not legal advice.')
     expect(doc).not.toMatch(/\b(is free|is clear|no conflicts)\b/i)
-    for (const row of doc.split('\n').filter((l) => l.startsWith('| ') && !l.startsWith('| Source') && !l.startsWith('| Spelling') && !l.startsWith('|---'))) {
+    for (const row of doc.split('\n').filter((l) => l.startsWith('| ') && !l.startsWith('| Source') && !l.startsWith('| Spelling') && !/^\|[\s|-]+$/.test(l))) {
       expect(row, row).toMatch(/searched by agent on 2026-11-15, result: |NOT CHECKED/)
     }
   })
 
+  it('LICENSE names the copyright holder and has no placeholder', () => {
+    const lic = read('LICENSE')
+    expect(lic).toContain('Copyright (c) 2026 Evgeny Bolohovtsev')
+    expect(lic).not.toMatch(/<COPYRIGHT|YOUR NAME|\[(name|year|fullname)\]/i)
+  })
+
   it('THIRD-PARTY-NOTICES.md covers bundled packages', () => {
     const n = read('THIRD-PARTY-NOTICES.md')
-    for (const s of ['react', 'react-dom', 'scheduler', '@fontsource/literata', '@fontsource/underdog', '@fontsource/yeseva-one']) expect(n, s).toContain(s)
+    for (const s of ['react', 'react-dom', 'scheduler', 'better-sqlite3', 'node-addon-api', '@fontsource/literata', '@fontsource/underdog', '@fontsource/yeseva-one']) expect(n, s).toContain(s)
     expect(n).not.toContain('\r')
   })
 })

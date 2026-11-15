@@ -1,0 +1,272 @@
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import Database from 'better-sqlite3'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { DB_FILE, openDb, type Db } from '../src/main/db/connection'
+import { callDb, DB_METHODS } from '../src/main/db/handlers'
+import { MIGRATIONS, migrate } from '../src/main/db/migrations'
+import * as repo from '../src/main/db/repo'
+import { LIMITS } from '../src/shared/dbTypes'
+
+// Real better-sqlite3, real files in a temp folder. Never the user's data folder.
+let dir: string
+let db: Db
+const open = (m = MIGRATIONS) => (db = openDb(dir, m))
+const set = (title = 'S', n = 0) => repo.createSet(db, { title, cards: Array.from({ length: n }, (_, i) => ({ term: `t${i}`, definition: `d${i}` })) })
+const positions = (setId: number) => repo.listCards(db, setId).map((c) => c.position)
+const call = (m: string, ...a: unknown[]) => callDb(() => db, m, a)
+const version = () => db.pragma('user_version', { simple: true })
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'fateqviz-test-'))
+})
+afterEach(() => {
+  if (db?.open) db.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+describe('migrations', () => {
+  it('fresh db gets all 7 tables, indexes, WAL and foreign keys', () => {
+    open()
+    const names = (type: string) => (db.prepare('SELECT name FROM sqlite_master WHERE type = ? AND name NOT LIKE ?').all(type, 'sqlite_%') as { name: string }[]).map((r) => r.name).sort()
+    expect(names('table')).toEqual(['card_state', 'cards', 'folders', 'review_log', 'sessions', 'sets', 'settings'])
+    expect(names('index')).toEqual(expect.arrayContaining(['idx_cards_set_position', 'idx_sets_folder']))
+    expect(version()).toBe(MIGRATIONS.length)
+    expect(db.pragma('journal_mode', { simple: true })).toBe('wal')
+    expect(db.pragma('foreign_keys', { simple: true })).toBe(1)
+  })
+
+  it('is idempotent: reopening changes nothing and makes no backup', () => {
+    open()
+    set('keep')
+    db.close()
+    open()
+    expect(version()).toBe(MIGRATIONS.length)
+    expect(repo.listSets(db)).toHaveLength(1)
+    expect(existsSync(join(dir, 'backups'))).toBe(false)
+  })
+
+  it('applies an extra migration on an existing db and backs the file up first', () => {
+    open()
+    set('before')
+    db.close()
+    const extra = [...MIGRATIONS, (d: Db) => d.exec('CREATE TABLE extra (x INTEGER)')]
+    open(extra)
+    expect(version()).toBe(2)
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'extra'").get()).toBeDefined()
+    const backups = readdirSync(join(dir, 'backups'))
+    expect(backups).toHaveLength(1)
+    expect(backups[0]).toMatch(/^fateqviz\.db\.v1\..+\.bak$/)
+    // the backup is a usable db at the old version with the old data
+    const copy = join(dir, 'restored.db')
+    copyFileSync(join(dir, 'backups', backups[0]), copy)
+    const old = new Database(copy)
+    expect(old.pragma('user_version', { simple: true })).toBe(1)
+    expect((old.prepare('SELECT title FROM sets').get() as { title: string }).title).toBe('before')
+    old.close()
+  })
+
+  it('a failing migration rolls back completely and keeps the old version and data', () => {
+    open()
+    set('safe')
+    db.close()
+    const failing = [
+      ...MIGRATIONS,
+      (d: Db) => {
+        d.exec('CREATE TABLE half_done (x INTEGER)')
+        throw new Error('boom')
+      }
+    ]
+    expect(() => open(failing)).toThrow('boom')
+    open() // the original app version still opens it
+    expect(version()).toBe(1)
+    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'half_done'").get()).toBeUndefined()
+    expect(repo.listSets(db).map((s) => s.title)).toEqual(['safe'])
+  })
+
+  it('refuses a db written by a newer app', () => {
+    open()
+    expect(() => migrate(db, [])).toThrow(/newer/)
+  })
+})
+
+describe('foreign keys and cascades', () => {
+  beforeEach(() => open())
+
+  it('rejects a card for a missing set', () => {
+    expect(() => db.prepare('INSERT INTO cards (set_id, position, term, definition) VALUES (999, 0, ?, ?)').run('a', 'b')).toThrow(/FOREIGN KEY/)
+  })
+
+  it('deleting a set cascades to cards, card_state, review_log and sessions', () => {
+    const s = set('S', 2)
+    const [c] = repo.listCards(db, s.id)
+    db.prepare('INSERT INTO card_state (card_id, due) VALUES (?, 1)').run(c.id)
+    db.prepare('INSERT INTO review_log (card_id, mode, rating, correct, reviewed_at) VALUES (?, ?, 3, 1, 1)').run(c.id, 'flashcards')
+    db.prepare('INSERT INTO sessions (set_id, mode, started_at) VALUES (?, ?, 1)').run(s.id, 'flashcards')
+    repo.deleteSet(db, s.id)
+    for (const t of ['cards', 'card_state', 'review_log', 'sessions']) expect((db.prepare(`SELECT COUNT(*) AS n FROM ${t}`).get() as { n: number }).n, t).toBe(0)
+  })
+
+  it('deleting a folder keeps its sets and clears folder_id', () => {
+    const f = repo.createFolder(db, 'F')
+    const s = set('in folder', 1)
+    repo.moveSet(db, s.id, f.id)
+    expect(repo.getSet(db, s.id).folder_id).toBe(f.id)
+    repo.deleteFolder(db, f.id)
+    const after = repo.getSet(db, s.id)
+    expect(after.folder_id).toBeNull()
+    expect(after.card_count).toBe(1)
+    expect(repo.listFolders(db)).toEqual([])
+  })
+})
+
+describe('cards', () => {
+  beforeEach(() => open())
+
+  it('add appends with contiguous positions', () => {
+    const s = set('S', 3)
+    repo.addCard(db, s.id, { term: 'x', definition: 'y' })
+    expect(positions(s.id)).toEqual([0, 1, 2, 3])
+    expect(repo.getSet(db, s.id).card_count).toBe(4)
+  })
+
+  it('update changes text and keeps position', () => {
+    const s = set('S', 2)
+    const c = repo.listCards(db, s.id)[1]
+    const u = repo.updateCard(db, c.id, { term: 'new', definition: 'def' })
+    expect([u.term, u.definition, u.position]).toEqual(['new', 'def', 1])
+  })
+
+  it('delete closes the gap', () => {
+    const s = set('S', 4)
+    const mid = repo.listCards(db, s.id)[1]
+    repo.deleteCard(db, mid.id)
+    expect(positions(s.id)).toEqual([0, 1, 2])
+    expect(repo.listCards(db, s.id).map((c) => c.term)).toEqual(['t0', 't2', 't3'])
+  })
+
+  it('reorder and move keep positions contiguous', () => {
+    const s = set('S', 3)
+    const ids = repo.listCards(db, s.id).map((c) => c.id)
+    repo.reorderCards(db, s.id, [ids[2], ids[0], ids[1]])
+    expect(repo.listCards(db, s.id).map((c) => c.id)).toEqual([ids[2], ids[0], ids[1]])
+    expect(positions(s.id)).toEqual([0, 1, 2])
+    repo.moveCard(db, ids[1], 'up')
+    expect(repo.listCards(db, s.id).map((c) => c.id)).toEqual([ids[2], ids[1], ids[0]])
+    repo.moveCard(db, ids[2], 'up') // already first: no change
+    expect(positions(s.id)).toEqual([0, 1, 2])
+  })
+
+  it('reorder rejects a partial, duplicated or foreign id list and changes nothing', () => {
+    const s = set('S', 2)
+    const other = set('O', 1)
+    const ids = repo.listCards(db, s.id).map((c) => c.id)
+    for (const bad of [[ids[0]], [ids[0], ids[0]], [ids[0], repo.listCards(db, other.id)[0].id]]) expect(() => repo.reorderCards(db, s.id, bad)).toThrow()
+    expect(repo.listCards(db, s.id).map((c) => c.id)).toEqual(ids)
+  })
+
+  it('star toggles on and off', () => {
+    const s = set('S', 1)
+    const c = repo.listCards(db, s.id)[0]
+    expect(c.starred).toBe(0)
+    expect(repo.toggleStar(db, c.id).starred).toBe(1)
+    expect(repo.toggleStar(db, c.id).starred).toBe(0)
+  })
+})
+
+describe('persistence', () => {
+  it('data survives closing and reopening the file', () => {
+    open()
+    const s = set('persist', 3)
+    repo.toggleStar(db, repo.listCards(db, s.id)[0].id)
+    db.close()
+    open()
+    const [row] = repo.listSets(db)
+    expect([row.title, row.card_count]).toEqual(['persist', 3])
+    expect(repo.listCards(db, row.id)[0].starred).toBe(1)
+    expect(existsSync(join(dir, DB_FILE))).toBe(true)
+  })
+})
+
+describe('SQL injection strings are stored as plain text', () => {
+  const evil = ["'; DROP TABLE sets; --", '" OR 1=1 --', "Robert'); DELETE FROM cards;--", '%_\\']
+  it('through the repository and the IPC handlers', () => {
+    open()
+    for (const e of evil) {
+      const r = call('createSet', { title: e, description: e, cards: [{ term: e, definition: e }] })
+      expect(r.ok).toBe(true)
+    }
+    const sets = repo.listSets(db)
+    expect(sets.map((s) => s.title).sort()).toEqual([...evil].sort())
+    expect(sets.every((s) => s.card_count === 1)).toBe(true)
+    expect(repo.listCards(db, sets.find((s) => s.title === evil[0])!.id)[0].term).toBe(evil[0])
+    expect((db.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE name = 'sets'").get() as { n: number }).n).toBe(1)
+  })
+})
+
+describe('IPC validators (callDb)', () => {
+  beforeEach(() => open())
+  const err = (m: string, ...a: unknown[]) => {
+    const r = call(m, ...a)
+    expect(r.ok, `${m} ${JSON.stringify(a)}`).toBe(false)
+    return (r as { error: string }).error
+  }
+
+  it('exposes exactly the 17 named methods', () => {
+    expect(DB_METHODS).toHaveLength(17)
+    expect(err('constructor')).toBe('Unknown method')
+    expect(err('__proto__')).toBe('Unknown method')
+    expect(err('prepare', 'DROP TABLE sets')).toBe('Unknown method')
+  })
+
+  it('ids must be positive integers', () => {
+    for (const id of [0, -1, 1.5, '1', null, undefined, NaN, Infinity, {}, [1]]) err('getSet', id)
+    err('deleteCard', '1; DROP TABLE cards')
+  })
+
+  it('strings are trimmed, non-empty and length limited', () => {
+    expect(call('createFolder', '  trimmed  ')).toMatchObject({ ok: true, data: { name: 'trimmed' } })
+    err('createFolder', '   ')
+    err('createFolder', 5)
+    err('createFolder', 'x'.repeat(LIMITS.folderName + 1))
+    expect(call('createFolder', 'x'.repeat(LIMITS.folderName)).ok).toBe(true)
+    err('createSet', { title: '' })
+    err('createSet', { title: 'x'.repeat(LIMITS.title + 1) })
+    err('createSet', { title: 'ok', description: 'x'.repeat(LIMITS.description + 1) })
+    err('createSet', { title: 'ok', cards: [{ term: 'x'.repeat(LIMITS.text + 1), definition: 'd' }] })
+    err('createSet', { title: 'ok', cards: [{ term: 'a', definition: ' ' }] })
+    err('createSet', 'not an object')
+    expect(call('createSet', { title: 'x'.repeat(LIMITS.title), cards: [{ term: 'x'.repeat(LIMITS.text), definition: 'd' }] }).ok).toBe(true)
+  })
+
+  it('a rejected createSet writes nothing (no half-created set)', () => {
+    err('createSet', { title: 'ok', cards: [{ term: 'a', definition: 'b' }, { term: '', definition: 'b' }] })
+    expect(repo.listSets(db)).toEqual([])
+  })
+
+  it('direction and id lists are checked', () => {
+    const s = set('S', 2)
+    const c = repo.listCards(db, s.id)[0]
+    err('moveCard', c.id, 'sideways')
+    err('reorderCards', s.id, 'abc')
+    err('reorderCards', s.id, [1, 'x'])
+  })
+
+  it('missing rows give an error result, never a throw', () => {
+    expect(err('getSet', 12345)).toMatch(/not found/i)
+    err('deleteSet', 12345)
+    err('toggleStar', 12345)
+    err('moveSet', 1, 12345)
+  })
+
+  it('returns ok:true with data for a valid call', () => {
+    expect(call('listSets')).toEqual({ ok: true, data: [] })
+  })
+
+  it('unexpected database failures are masked', () => {
+    db.close()
+    const r = callDb(() => db, 'listSets', [])
+    expect(r).toEqual({ ok: false, error: 'Database error' })
+  })
+})

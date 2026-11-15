@@ -1,4 +1,7 @@
+import type { DbApi } from '../shared/dbTypes'
+
 export interface FateqvizApi {
+  db: DbApi
   minimize(): void
   toggleMaximize(): void
   close(): void

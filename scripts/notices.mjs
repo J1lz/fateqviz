@@ -1,15 +1,16 @@
 // Generates THIRD-PARTY-NOTICES.md for packages that end up in the app bundle. Deterministic: no dates, sorted, LF.
-// Bundled set = react, react-dom and @fontsource/* from package.json, plus their runtime `dependencies` (e.g. scheduler).
-import { readFileSync, writeFileSync } from 'node:fs'
+// Bundled set = react, react-dom, better-sqlite3 and @fontsource/* from package.json, plus their runtime `dependencies` (e.g. scheduler).
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
 const read = (p) => readFileSync(join(root, p), 'utf8').replace(/\r\n?/g, '\n').trim()
+const licenseOf = (n) => read(`node_modules/${n}/` + ['LICENSE', 'LICENSE.md'].find((f) => existsSync(join(root, `node_modules/${n}/${f}`))))
 const pkgOf = (name) => JSON.parse(read(`node_modules/${name}/package.json`))
 
 const own = JSON.parse(read('package.json'))
 const direct = Object.keys({ ...own.dependencies, ...own.devDependencies }).filter(
-  (n) => n === 'react' || n === 'react-dom' || n.startsWith('@fontsource/')
+  (n) => n === 'react' || n === 'react-dom' || n === 'better-sqlite3' || n.startsWith('@fontsource/')
 )
 const seen = new Set()
 const visit = (n) => {
@@ -29,7 +30,7 @@ const parts = [
 ]
 for (const n of names) {
   const p = pkgOf(n)
-  parts.push(`## ${n} ${p.version}`, '', `License: ${spdx(p)}`, '', '```', read(`node_modules/${n}/LICENSE`), '```', '')
+  parts.push(`## ${n} ${p.version}`, '', `License: ${spdx(p)}`, '', '```', licenseOf(n), '```', '')
 }
 
 parts.push('## Fonts (manual section)', '', 'Bundled fonts are licensed under the SIL Open Font License 1.1 (OFL-1.1). Copyright lines from the fontsource LICENSE files:', '')
@@ -37,6 +38,12 @@ for (const n of names.filter((x) => x.startsWith('@fontsource/'))) {
   const lead = read(`node_modules/${n}/LICENSE`).split('\n\nThis Font Software')[0]
   parts.push(`### ${n}`, '', ...lead.split('\n').map((l) => `- ${l}`), '')
 }
+parts.push(
+  '## SQLite (manual section)',
+  '',
+  'better-sqlite3 embeds the SQLite library, which is in the public domain (https://www.sqlite.org/copyright.html). No license text is required.',
+  ''
+)
 parts.push(
   '## Electron and Chromium',
   '',

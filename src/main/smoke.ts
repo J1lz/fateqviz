@@ -1,5 +1,6 @@
 import { app, BrowserWindow, session } from 'electron'
 import { APP_NAME } from '../shared/appName'
+import { DB_FILE, closeDb } from './db/connection'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(cond: () => boolean | Promise<boolean>, ms = 5000): Promise<boolean> {
@@ -53,6 +54,19 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     win.restore()
     r.buttons = { max1, icon1, max2, icon2, min }
 
+    // database: the panel's own button creates a set (FATEQVIZ_SMOKE_CREATE=1), the list shows what is stored
+    const rows = () =>
+      js<{ title: string; count: string }[]>(
+        `[...document.querySelectorAll('[data-testid="set-row"]')].map(r => ({ title: r.querySelector('[data-testid="set-title"]').textContent, count: r.querySelector('[data-testid="set-count"]').textContent }))`
+      )
+    r.panelLoaded = await until(() => js<boolean>(`document.querySelector('[data-testid="dev-db-panel"]')?.dataset.loaded === 'true'`))
+    if (process.env['FATEQVIZ_SMOKE_CREATE'] === '1') {
+      const before = (await rows()).length
+      await click('btn-create-test-set')
+      await until(async () => (await rows()).length === before + 1)
+    }
+    r.db = { userData: app.getPath('userData'), file: DB_FILE, rows: await rows() }
+
     // network: page fetch must be rejected by CSP; a probe through the session must be recorded in blocked
     r.pageFetchRejected = await js(`fetch('https://example.com').then(() => false, () => true)`)
     await session.defaultSession.fetch('https://example.com/probe').catch(() => undefined)
@@ -60,6 +74,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
 
     console.log('SMOKE ' + JSON.stringify(r))
     clearTimeout(timer)
+    closeDb() // app.exit() skips will-quit
     app.exit(0)
   })
 }

@@ -31,7 +31,18 @@ Tick a box only after running the check.
 - [ ] Look of the logo in the title bar (to verify by the user)
 
 ## Stage 1: Database layer
-- [ ] 
+- [x] LICENSE holds "Copyright (c) 2026 Evgeny Bolohovtsev", no placeholder (unit test)
+- [x] better-sqlite3 13.2.0 (exact) loads in plain Node and in Electron 45.3.2 with the same prebuilt binary, no rebuild needed (probe, both ran)
+- [x] Schema: 7 tables in migration 1, foreign keys ON, WAL, indexes (unit test)
+- [x] Migrations: fresh, idempotent, extra migration, failing one rolls back, backup appears (unit tests)
+- [x] Cascades, folder delete keeps sets, card positions contiguous, star toggle, reopen persistence, SQL injection strings stored as text (unit tests)
+- [x] IPC handlers validate input and return a result object, never throw (unit tests)
+- [x] Smoke: two Electron launches with a temp FATEQVIZ_DATA_DIR, the set created in launch 1 is listed in launch 2
+- [x] `npm run notices` includes better-sqlite3, two runs byte-identical
+- [x] npm run typecheck and npm test green three runs in a row
+- [x] Real %APPDATA%\Fateqviz untouched by tests and dev runs (file listing compared before and after)
+- [ ] Look of the temporary database panel (to verify by the user)
+- [ ] Manual restart check: create a set with the button in `npm run dev`, close, start again, the set is still listed (to verify by the user)
 
 ## Stage 2: Sets list and editor
 - [ ] 

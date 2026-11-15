@@ -1,0 +1,42 @@
+import { LIMITS } from '../../shared/dbTypes'
+
+export class ValidationError extends Error {}
+const bad = (m: string): never => {
+  throw new ValidationError(m)
+}
+
+export function vId(v: unknown, what = 'id'): number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v > 0 ? v : bad(`${what} must be a positive integer`)
+}
+export function vNullableId(v: unknown, what = 'id'): number | null {
+  return v === null ? null : vId(v, what)
+}
+// Trimmed string with a length cap. Empty is rejected unless allowEmpty.
+export function vText(v: unknown, max: number, what: string, allowEmpty = false): string {
+  if (typeof v !== 'string') return bad(`${what} must be a string`)
+  const s = v.trim()
+  if (!s && !allowEmpty) return bad(`${what} must not be empty`)
+  return s.length > max ? bad(`${what} is longer than ${max} characters`) : s
+}
+const obj = (v: unknown, what: string): Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : bad(`${what} must be an object`)
+
+export const vFolderName = (v: unknown) => vText(v, LIMITS.folderName, 'name')
+export function vCardInput(v: unknown): { term: string; definition: string } {
+  const o = obj(v, 'card')
+  return { term: vText(o.term, LIMITS.text, 'term'), definition: vText(o.definition, LIMITS.text, 'definition') }
+}
+// description may be empty (or missing); title may not.
+export function vSetPatch(v: unknown): { title: string; description: string } {
+  const o = obj(v, 'set')
+  return { title: vText(o.title, LIMITS.title, 'title'), description: vText(o.description ?? '', LIMITS.description, 'description', true) }
+}
+export function vNewSet(v: unknown) {
+  const o = obj(v, 'set')
+  const cards = o.cards === undefined ? [] : Array.isArray(o.cards) && o.cards.length <= 1000 ? o.cards.map(vCardInput) : bad('cards must be an array of at most 1000')
+  return { ...vSetPatch(o), folderId: o.folderId === undefined ? null : vNullableId(o.folderId, 'folderId'), cards }
+}
+export function vIdList(v: unknown): number[] {
+  return Array.isArray(v) && v.length <= 100000 ? v.map((x) => vId(x)) : bad('order must be an array of ids')
+}
+export const vDirection = (v: unknown): 'up' | 'down' => (v === 'up' || v === 'down' ? v : bad('direction must be up or down'))
