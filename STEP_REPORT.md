@@ -1,3 +1,29 @@
+# Шаг 1.1: дизайн-референс, этап 4a, защита данных
+
+## Что сделано
+- Перенесён (mv, 3009204 байт, байты те же) `Gemini_Generated_Image_wagot4wagot4wago.jpg` в `docs/design/ref-variant-a.jpg`; в корне его больше нет.
+- Создан `docs/design/README.md` (соответствие панелей этапам, правила: не встраивать, не копировать, только токены, текстура не под текстом, три OFL шрифта, ничего чужого).
+- `docs/PLAN.md`: новая строка 4a после этапа 4, подсказки в этапах 2, 4, 6 (таблица и раздел 8), строка задачи 4a, пункт "Design reference" в блоке Visual style (токены не тронуты).
+- `docs/CHECKLIST.md`: блок "Stage 4a: Card look and animations", все пункты не отмечены.
+- Строка 4a: в PLAN.md, таблица этапов, ровно `| 4a | Card look and animations | ... | M | ... |`; задача: `- **4a:** "Stage 4a: implement the card look and animations. Reference: docs/design/ref-variant-a.jpg ..."` (полный текст в docs/PLAN.md).
+
+## Защита
+- `src/main/dataDir.ts`: `resolveDataDir(env, defaultDir)`; override при непустом FATEQVIZ_DATA_DIR, иначе default; при FATEQVIZ_SMOKE=1 без папки бросает Error.
+- `src/main/index.ts`: вызов до ready; при ошибке сообщение в stderr и `process.exit(2)` до создания БД и окна.
+- Тесты: `tests/dataDir.test.ts` (5), `tests/design.test.ts` (5). Electron не запускают, APPDATA не трогают.
+
+## Проверка
+- typecheck чисто; `npm test` три раза подряд: 7 файлов, 59 тестов, зелёные (было 5 и 49).
+- Ручная проверка: `FATEQVIZ_SMOKE=1 electron .` без папки: сообщение "FATEQVIZ_SMOKE=1 requires FATEQVIZ_DATA_DIR ...", exit=2; список файлов реальной папки (путь, размер, mtime) не изменился.
+- `npm run dev` с временной папкой: DOM как раньше; `npm run smoke:dev`: OK, тот же дамп.
+- Реальная папка %APPDATA%\Fateqviz: до 145 файлов, fateqviz.db 45056 байт (от 23:18, прошлые запуски пользователя), backups нет; после: см. итог в чате/ниже, все запуски с FATEQVIZ_DATA_DIR во временную папку.
+
+## Выполнено и только прочитано
+- Выполнено: mv, правки, typecheck, тесты, ручной запуск защиты, dev, smoke:dev.
+- Только прочитано: остальной код, README (список этапов не содержит, не менялся). Коммитов и bundle нет.
+
+---
+
 # Этап 1: слой базы данных (дата 2026-11-15)
 
 ## Нативный модуль (доказательства)

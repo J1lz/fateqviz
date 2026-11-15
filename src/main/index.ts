@@ -4,16 +4,21 @@ import { APP_NAME } from '../shared/appName'
 import { runSmoke } from './smoke'
 import { closeDb, openAppDb } from './db/connection'
 import { registerDbIpc } from './db/ipc'
+import { resolveDataDir } from './dataDir'
 
 const devUrl = process.env['ELECTRON_RENDERER_URL']
 const smoke = process.env['FATEQVIZ_SMOKE'] === '1'
 const blocked: string[] = []
 
 // Test/smoke override only. Must run before app 'ready' so Chromium caches land in the same folder.
-const dataDirOverride = process.env['FATEQVIZ_DATA_DIR']
-if (dataDirOverride) {
-  app.setPath('userData', dataDirOverride)
-  app.setPath('sessionData', dataDirOverride)
+// A smoke run without FATEQVIZ_DATA_DIR exits here, before any database, window or file is created.
+try {
+  const dir = resolveDataDir(process.env, app.getPath('userData'))
+  app.setPath('userData', dir)
+  app.setPath('sessionData', dir)
+} catch (e) {
+  console.error(`[fateqviz] ${(e as Error).message}`)
+  process.exit(2)
 }
 
 // Only local files and (in dev) the Vite dev server may be loaded. Everything else is cancelled.

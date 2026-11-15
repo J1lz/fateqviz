@@ -53,6 +53,12 @@ Tick a box only after running the check.
 ## Stage 4: Flashcards mode
 - [ ] 
 
+## Stage 4a: Card look and animations
+- [ ] Open a set, Space flips the card with the overshoot and the back is readable on flat paper
+- [ ] With Windows animation preference off or prefers-reduced-motion emulated, durations compute to 0ms (smoke test)
+- [ ] Correct and wrong feedback show an icon in both motion modes
+- [ ] Deck tiles in the grid look like the left panel of the reference, compared side by side by the user
+
 ## Stage 5: Learn mode
 - [ ] 
 
