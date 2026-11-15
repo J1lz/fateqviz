@@ -1,0 +1,33 @@
+:root {
+  --color-bg: #d8c29a;
+  --color-paper: #f6ebd3;
+  --color-ink: #2b1b12;
+  --color-ink-soft: #5a4636;
+  --color-accent: #7a2e1d;
+  --color-gold: #e3b23c;
+  --color-success: #2f6b3a;
+  --color-error: #a8321f;
+
+  --font-display: 'Yeseva One', Georgia, serif;
+  --font-accent: 'Underdog', Georgia, serif;
+  --font-body: 'Literata', Georgia, serif;
+
+  --border-frame: 4px solid var(--color-ink);
+  --shadow-press: 2px 2px 0 var(--color-ink);
+
+  --radius-sm: 6px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+
+  --dur-fast: 120ms;
+  --dur-base: 240ms;
+  --dur-slow: 480ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur-base: 0ms;
+    --dur-slow: 0ms;
+  }
+}

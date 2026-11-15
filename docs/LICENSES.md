@@ -1,9 +1,12 @@
 # License tracking table
 
-All entries are devDependencies (build and test tools). Check date: 2026-11-15, tool: `license-checker-rseidelsohn`.
+All entries are devDependencies. The three fonts are bundled into the renderer build (latin and cyrillic subsets, no runtime network); OFL text is in each package's LICENSE file, to be copied into notices at stage 16. Check date: 2026-11-15, tool: `license-checker-rseidelsohn`.
 
 | Name | Version | Type | License | Link | Checked on | Used in stage |
 |---|---|---|---|---|---|---|
+| @fontsource/literata | 5.3.0 | font | OFL-1.1 | https://github.com/fontsource/font-files | 2026-11-15 | 0c |
+| @fontsource/underdog | 5.3.0 | font | OFL-1.1 | https://github.com/fontsource/font-files | 2026-11-15 | 0c |
+| @fontsource/yeseva-one | 5.3.0 | font | OFL-1.1 | https://github.com/fontsource/font-files | 2026-11-15 | 0c |
 | @types/node | 26.6.6 | npm | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped | 2026-11-15 | 0a |
 | @types/react | 19.3.0 | npm | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped | 2026-11-15 | 0a |
 | @types/react-dom | 19.3.0 | npm | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped | 2026-11-15 | 0a |

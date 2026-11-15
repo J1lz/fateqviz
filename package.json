@@ -9,9 +9,13 @@
     "dev": "electron-vite dev",
     "build": "electron-vite build",
     "test": "electron-vite build && vitest run",
+    "smoke:dev": "node scripts/smoke-dev.mjs",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@fontsource/literata": "5.3.0",
+    "@fontsource/underdog": "5.3.0",
+    "@fontsource/yeseva-one": "5.3.0",
     "@types/node": "26.6.6",
     "@types/react": "19.3.0",
     "@types/react-dom": "19.3.0",

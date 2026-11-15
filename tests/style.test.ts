@@ -1,0 +1,67 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { STRINGS, pickStrings } from '../src/renderer/strings'
+
+const root = resolve(__dirname, '..')
+const tokens = readFileSync(resolve(root, 'src/renderer/styles/tokens.css'), 'utf8')
+const hex = (name: string) => {
+  const m = tokens.match(new RegExp(`--color-${name}:\\s*(#[0-9a-fA-F]{6})`))
+  if (!m) throw new Error('missing token ' + name)
+  return m[1]
+}
+const lum = (h: string) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+const contrast = (a: string, b: string) => {
+  const [hi, lo] = [lum(hex(a)), lum(hex(b))].sort((x, y) => y - x)
+  return (hi + 0.05) / (lo + 0.05)
+}
+
+describe('strings', () => {
+  it('EN and RU have identical keys', () => {
+    expect(Object.keys(STRINGS.ru).sort()).toEqual(Object.keys(STRINGS.en).sort())
+  })
+  it('ru* picks RU, everything else EN', () => {
+    expect(pickStrings('ru-RU')).toBe(STRINGS.ru)
+    expect(pickStrings('de')).toBe(STRINGS.en)
+  })
+})
+
+describe('tokens.css contrast (WCAG, min 4.5)', () => {
+  const pairs: [string, string][] = [
+    ['ink', 'paper'], ['ink-soft', 'paper'], ['accent', 'paper'], ['success', 'paper'], ['error', 'paper'],
+    ['paper', 'accent'], ['paper', 'error'], ['ink', 'gold'], ['ink', 'bg']
+  ]
+  it.each(pairs)('%s on %s', (fg, bg) => {
+    expect(contrast(fg, bg)).toBeGreaterThanOrEqual(4.5)
+  })
+})
+
+describe('fonts', () => {
+  const main = readFileSync(resolve(root, 'src/renderer/main.tsx'), 'utf8')
+  const imports = [...main.matchAll(/import '(@fontsource\/[^']+\.css)'/g)].map((m) => m[1])
+  it('imports latin and cyrillic for each family', () => {
+    for (const fam of ['yeseva-one', 'underdog', 'literata'])
+      for (const s of ['latin', 'cyrillic']) expect(imports.some((i) => i.includes(`/${fam}/${s}-`))).toBe(true)
+  })
+  it('every imported css exists and every url() inside resolves to a file', () => {
+    expect(imports.length).toBeGreaterThan(0)
+    for (const i of imports) {
+      const css = resolve(root, 'node_modules', i)
+      expect(existsSync(css), i).toBe(true)
+      const woff2 = [...readFileSync(css, 'utf8').matchAll(/url\(([^)]+\.woff2)\)/g)]
+      expect(woff2.length, i).toBeGreaterThan(0)
+      for (const u of woff2) expect(existsSync(resolve(dirname(css), u[1])), u[1]).toBe(true)
+    }
+  })
+  it('each font package ships its OFL text', () => {
+    for (const fam of ['yeseva-one', 'underdog', 'literata']) {
+      const dir = resolve(root, 'node_modules/@fontsource', fam)
+      const lic = readdirSync(dir).find((f) => /^LICENSE/i.test(f))
+      expect(lic, fam).toBeDefined()
+      expect(readFileSync(resolve(dir, lic!), 'utf8')).toMatch(/SIL OPEN FONT LICENSE/i)
+    }
+  })
+})

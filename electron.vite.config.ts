@@ -9,11 +9,13 @@ const devCsp = {
     html
       .replace("script-src 'self'", "script-src 'self' 'unsafe-inline'")
       .replace("style-src 'self'", "style-src 'self' 'unsafe-inline'")
-      .replace("connect-src 'none'", "connect-src 'self' ws://localhost:*")
+      .replace("connect-src 'none'", "connect-src 'self' ws://127.0.0.1:*")
 }
 
 export default defineConfig({
   main: {},
   preload: {},
-  renderer: { plugins: [react(), devCsp] }
+  // assetsInlineLimit 0: fonts must stay files, data: URIs are not allowed by font-src 'self'.
+  // Explicit IPv4 host: Vite's default 'localhost' bound only to ::1 while Electron dialed 127.0.0.1.
+  renderer: { server: { host: '127.0.0.1', port: 5173 }, plugins: [react(), devCsp], build: { assetsInlineLimit: 0 } }
 })

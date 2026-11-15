@@ -1,0 +1,29 @@
+.titlebar {
+  display: flex; align-items: center; justify-content: space-between;
+  height: 40px; flex: none; padding: 0 12px;
+  background: var(--color-paper); border-bottom: var(--border-frame);
+  -webkit-app-region: drag; user-select: none;
+}
+.titlebar__title {
+  display: flex; align-items: center; gap: 8px;
+  font-family: var(--font-display); text-transform: uppercase; letter-spacing: 0.08em; font-size: 16px;
+}
+.titlebar__deco { width: 16px; height: 16px; fill: var(--color-gold); stroke: var(--color-ink); stroke-width: 1.5; }
+.titlebar__buttons { display: flex; gap: 12px; -webkit-app-region: no-drag; }
+.tb-btn {
+  -webkit-app-region: no-drag; position: relative; width: 40px; height: 26px; padding: 0;
+  display: grid; place-items: center; cursor: pointer; color: var(--color-ink);
+  background: var(--color-gold); border: 2px solid var(--color-ink); border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-press);
+}
+/* two small side notches, ticket style: paper-colored dots ringed in ink on the side edges */
+.tb-btn::before, .tb-btn::after {
+  content: ''; position: absolute; top: 50%; width: 6px; height: 6px; margin-top: -3px;
+  background: var(--color-paper); border: 2px solid var(--color-ink); border-radius: 50%;
+}
+.tb-btn::before { left: -5px; }
+.tb-btn::after { right: -5px; }
+.tb-btn:active { transform: translate(1px, 1px); }
+.tb-btn:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 3px; }
+.tb-btn--close { background: var(--color-error); color: var(--color-paper); }
+.tb-btn svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }

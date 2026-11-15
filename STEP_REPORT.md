@@ -1,35 +1,67 @@
-# STEP_REPORT: этап 0a (репозиторий и каркас)
+# Отчет: пустое окно в `npm run dev` (исправление)
 
-## Проверка docs/PLAN.md
-Все 9 разделов на месте, таблица этапов содержит 0a–16 (включая 12, статистика), строки не обрезаны. Исправлений в PLAN.md не потребовалось.
+## Корневая причина (с доказательствами)
+Гипотеза (a) подтверждена. Vite слушает только `::1`, а Electron для `localhost` ходит на `127.0.0.1`.
+- Лог до исправления: `[dev] did-fail-load { code: -102, desc: 'ERR_CONNECTION_REFUSED', url: 'http://localhost:5173/', isMainFrame: true }`, при этом Vite писал `Local: http://localhost:5173/`.
+- `netstat -ano | findstr :5173`: `TCP [::1]:5173 [::]:0 LISTENING`. Проверка сокетом на `127.0.0.1:5173`: `ECONNREFUSED`.
+- DOM после загрузки (страница ошибки): `bodyTextLength: 0`, `titlebar: false`, `rootChildren` не определен (нет `#root`), `typeof window.cardforge` = `object` (preload отработал, значит гипотеза (b) не причина).
+- Гипотеза (c) (CSP и allow-list) не причина: запрос блокировался до CSP, на уровне соединения. Заметка: `localhost` в dev CSP и allow-list тоже надо было привести к одному хосту.
+- Гонка запуска не при чем: первый и повторные запросы всегда шли на неверный адрес. Повтор сам по себе проблему не решал бы, решает явный хост.
 
-## Окружение
-Node v24.21.0, npm 11.19.0 (больше 20, остановки не было).
+## Что изменено
+- `electron.vite.config.ts`: `renderer.server = { host: '127.0.0.1', port: 5173 }`; dev CSP `connect-src` теперь `ws://127.0.0.1:*` (только dev, прод CSP не тронут). `ELECTRON_RENDERER_URL` и allow-list (сравнение host с devUrl) автоматически используют `127.0.0.1:5173`.
+- `src/main/index.ts`: `devDiagnostics()` только при `ELECTRON_RENDERER_URL`: логирует did-fail-load, render-process-gone, preload-error, console warning/error и строку `[dev] DOM {...}` после загрузки; повтор `loadURL` при did-fail-load главного фрейма (до 10 раз, через 300 мс, код -3 игнорируется). В проде ничего не логируется.
+- `src/renderer/components/TitleBar.tsx`: если `window.cardforge` нет, `console.error`, панель рисуется, кнопки `disabled`, приложение не падает.
+- `src/main/smoke.ts`: в SMOKE добавлены `failedLoads`, `rootChildren`, `cardforge`, `titlebar`.
+- Новый `scripts/smoke-dev.mjs` и `npm run smoke:dev` (только Node, без зависимостей, не входит в `npm test`): запускает `electron-vite dev` с CARDFORGE_SMOKE=1, ждет SMOKE (таймаут 60 с), проверяет #root, панель и 3 кнопки, `window.cardforge`, отсутствие did-fail-load, h1 = имя приложения; на любом выходе убивает дерево процессов (`taskkill /T /F`).
+- Стили, токены, палитра, планы, зависимости не менялись.
 
-## Что изменено (файлы)
-package.json, package-lock.json, .gitignore, tsconfig.json, electron.vite.config.ts, LICENSE, README.md, STEP_REPORT.md,
-src/main/index.ts, src/preload/index.ts, src/renderer/index.html, src/renderer/main.tsx, src/shared/countLabel.ts,
-tests/countLabel.test.ts, tests/smoke.test.ts, docs/CHECKLIST.md, docs/LICENSES.md. `git init` выполнен, коммитов нет.
+## Проверки (выполнено)
+- `npm run dev` 3 раза, после каждого `[dev] DOM {"rootChildren":1,"bodyTextLength":69,"cardforge":"object","h1":"CardForge","titlebar":true}`; did-fail-load нет.
+- `npm run smoke:dev` 3 раза подряд: `smoke:dev OK {"rootChildren":1,"cardforge":"object","failedLoads":0,"heading":"CardForge"}`. После: electron-процессов 0, процессов electron-vite нет (Get-Process / CIM).
+- `npm run typecheck` и `npm test` 3 раза подряд: чисто, `Test Files 3 passed (3)`, `Tests 16 passed (16)`.
 
-## Версии (точные, devDependencies)
-electron 45.3.2, electron-vite 6.0.0, vite 8.3.8, @vitejs/plugin-react 6.3.0, react / react-dom 19.3.1, typescript 7.0.2, vitest 5.1.0, @types/node 26.6.6, @types/react / react-dom 19.3.0, license-checker-rseidelsohn 5.0.1. Версии взяты из `npm view`; настройка electron-vite сверена через Context7. Playwright не добавлялся (лишняя зависимость): smoke-тест использует флаг окружения CARDFORGE_SMOKE.
+## Только прочитано, не выполнялось
+- Путь retry (10 попыток) не прогонялся принудительно: после исправления did-fail-load не возникает. Ветка с отсутствующим `window.cardforge` в TitleBar не запускалась, только проверена типами.
+- Визуальный вид окна не проверялся (проверено только DOM, не скриншот).
+- Первоначальную диагностику я запускал одноразовыми скриптами в scratchpad (вне репозитория).
 
-## Безопасность
-contextIsolation: true, nodeIntegration: false, sandbox: true. CSP в index.html: `default-src 'none'; script-src 'self'; connect-src 'none'…`; в dev-режиме плагин ослабляет её только для inline-скриптов React и ws://localhost. Главный процесс отменяет любой запрос, кроме file:/devtools:/data:/blob: и (в dev) хоста dev-сервера; новые окна и навигация запрещены.
+---
 
-## Проверки (npm test = сборка + vitest, 3 прогона подряд)
-- Прогон 1: Test Files 2 passed (2), Tests 2 passed (2)
-- Прогон 2: Test Files 2 passed (2), Tests 2 passed (2)
-- Прогон 3: Test Files 2 passed (2), Tests 2 passed (2)
-Состав: unit-тест countLabel и smoke-тест (реальный запуск Electron): заголовок окна "CardForge", h1 "CardForge", заблокированных сетевых запросов 0, код выхода 0. `npm run typecheck` без ошибок.
-`npm run dev` запущен по-настоящему: процесс Electron с окном "CardForge" найден через Get-Process; ERR_CONNECTION_REFUSED в логе появился только при завершении по таймауту.
+# Отчет: этап 0c (стиль и своя рамка окна)
 
-## Лицензии
-12 прямых зависимостей: MIT (typescript Apache-2.0, license-checker BSD-3-Clause). Из 231 пакета исключения (все dev-only): lightningcss MPL-2.0, caniuse-lite CC-BY-4.0, spdx-exceptions/spdx-ranges CC-BY-3.0, 12 пакетов BlueOak-1.0.0. GPL/AGPL не найдено. Подробности в docs/LICENSES.md.
+## Важное замечание
+В docs/PLAN.md **нет** раздела "Visual style" с токенами, и нет блока "Stage 0c" в CHECKLIST.md. Значения цветов в `tokens.css` я выбрал сам (фон #D8C29A взят из задания): paper #F6EBD3, ink #2B1B12, ink-soft #5A4636, accent #7A2E1D, gold #E3B23C, success #2F6B3A, error #A8321F. Если у вас есть утвержденные значения, замените их в одном файле. Контраст-тест проверит их заново. Блок 0c в CHECKLIST я добавил сам.
 
-## Не проверено
-- Вид окна глазами (скриншоты не делались): проверены заголовок и h1 кодом.
-- Отдельного теста на нарушения CSP нет.
-- В LICENSE владелец оставлен заглушкой.
-- Записи в Obsidian и graphify не делались (graphify-out отсутствует).
-- /ponytail-review не запускался.
+## Что изменено
+- Новые: `src/shared/appName.ts` (APP_NAME, одна константа), `src/renderer/strings.ts` (EN/RU), `src/renderer/styles/tokens.css`, `global.css`, `src/renderer/components/TitleBar.tsx` и `.css`, `src/renderer/global.d.ts` (тип Window), `src/renderer/css.d.ts`, `src/main/smoke.ts` (smoke-проверки вынесены из index.ts), `tests/style.test.ts`.
+- Изменены: `src/main/index.ts` (frame:false, backgroundColor, minWidth/minHeight, IPC), `src/preload/index.ts` (contextBridge, ipcRenderer не отдается), `src/renderer/main.tsx`, `index.html` (добавлен `font-src 'self'`, остальное без изменений), `electron.vite.config.ts` (`assetsInlineLimit: 0`, иначе шрифты стали бы data: URI, а их CSP не разрешает), `tests/smoke.test.ts`, `docs/LICENSES.md`, `docs/CHECKLIST.md`, `package.json`, `package-lock.json`.
+
+## Новые пакеты (devDependencies, точные версии)
+- @fontsource/yeseva-one 5.3.0, OFL-1.1
+- @fontsource/underdog 5.3.0, OFL-1.1
+- @fontsource/literata 5.3.0, OFL-1.1
+
+Лицензия проверена по `package.json` и файлу LICENSE в каждом пакете (текст SIL OFL есть). Кириллические подмножества существуют у всех трех, импортируются latin и cyrillic (400; у Literata еще 700). Дата проверки 2026-11-15. Запасной вариант с woff2 в assets/fonts не понадобился.
+
+## Результаты тестов
+`npm run typecheck`: чисто. `npm test` три запуска подряд: каждый раз 3 файла, 16 тестов, все passed (0 упавших).
+Smoke в настоящем Electron подтвердил: окно без рамки (getSize равен getContentSize), три кнопки с data-testid, у панели `-webkit-app-region: drag`, у кнопок `no-drag`, maximize переключает true, затем false и иконка (data-maximized) следует за состоянием, minimize дает isMinimized true, затем restore, четыре шрифта загрузились (по 2 face каждый, document.fonts.check true), страницы без вертикальной прокрутки, title и h1 равны CardForge.
+
+## Сеть
+`fetch('https://example.com')` со страницы отклоняется CSP (`connect-src 'none'`) еще до сети, поэтому в `blocked` он **не попадает**: это поведение, а не ошибка. Чтобы закрыть пробел про блокировку, тест дополнительно делает запрос из main через `session.fetch` и проверяет, что `blocked` содержит ровно этот один адрес. Других заблокированных запросов нет.
+
+## Выполнено, а не только прочитано
+- Выполнено: `npm i -D -E` трех пакетов, typecheck, `npm test` (x4 включая первый), прямой запуск `electron . ` со SMOKE, `npm run dev` (через Get-Process подтверждено окно Electron с заголовком CardForge, затем процессы остановлены).
+- Только прочитано: PLAN.md, CHECKLIST.md, CSS пакетов fontsource.
+- Замечание по dev: в логе `ERR_CONNECTION_REFUSED` для localhost:5173 (гонка запуска dev-сервера, было и на 0a). Окно создается. Содержимое dev-окна не проверялось.
+
+## Не проверено (проверьте сами)
+- Внешний вид: панель, билетные кнопки и их выемки (сделаны CSS-кружками, не маской), шрифты на глаз, отступы.
+- Состояние нажатия, рамка фокуса, двойной клик по пустой панели (код есть, автоматически не кликался).
+- Автоперетаскивание окна за панель.
+- Закрытие окна кнопкой close не тестировалось автоматически.
+- Эмуляция prefers-reduced-motion не тестировалась.
+- Смена языка на RU: ключи сравниваются тестом, в окне RU не смотрел.
+
+Коммит не делался, git bundle не создавался.

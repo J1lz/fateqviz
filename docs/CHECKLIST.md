@@ -9,6 +9,18 @@ Tick a box only after running the check.
 - [x] No network requests at startup
 - [x] LICENSE, README, docs/LICENSES.md present
 
+## Stage 0c: Style tokens and window frame
+- [x] Frameless window, min size 800x560 (smoke test)
+- [x] Title bar with drag region and three no-drag buttons (smoke test)
+- [x] Maximize/restore and minimize work, icon follows window state (smoke test)
+- [x] Fonts load for latin and cyrillic text, no network (smoke test, unit tests)
+- [x] CSP has font-src 'self', page fetch to the internet is rejected (smoke test)
+- [x] Contrast of token pairs at least 4.5 (unit test)
+- [x] npm run typecheck and npm test green three runs in a row
+- [ ] Visual look of bar, buttons, notches, fonts (to verify by the user)
+- [ ] Pressed state and focus outline look right (to verify by the user)
+- [ ] Double click on the empty bar maximizes (to verify by the user)
+
 ## Stage 0b: Name and identity
 - [ ] 
 
