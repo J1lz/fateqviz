@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import logoUrl from '../../../assets/logo.svg'
 import { t } from '../strings'
 import './TitleBar.css'
 
@@ -11,8 +12,8 @@ const Star = () => (
 export function TitleBar() {
   const [maxed, setMaxed] = useState(false)
   // Preload API may be missing (preload failed): keep the bar, disable the buttons.
-  const real = window.cardforge as Window['cardforge'] | undefined
-  if (!real) console.error('window.cardforge is missing: preload did not run, window buttons disabled')
+  const real = window.fateqviz as Window['fateqviz'] | undefined
+  if (!real) console.error('window.fateqviz is missing: preload did not run, window buttons disabled')
   const api = real ?? { minimize() {}, toggleMaximize() {}, close() {} }
   useEffect(() => {
     if (!real) return
@@ -22,7 +23,7 @@ export function TitleBar() {
   return (
     <header className="titlebar" data-testid="titlebar" onDoubleClick={api.toggleMaximize}>
       <div className="titlebar__title">
-        <Star />
+        <img src={logoUrl} alt="" width={24} height={24} draggable={false} data-testid="logo" />
         <span>{t.appTitle}</span>
         <Star />
       </div>

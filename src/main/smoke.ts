@@ -11,7 +11,7 @@ async function until(cond: () => boolean | Promise<boolean>, ms = 5000): Promise
   return false
 }
 
-// Real-window checks, driven by CARDFORGE_SMOKE=1. Prints one "SMOKE {json}" line for tests/smoke.test.ts.
+// Real-window checks, driven by FATEQVIZ_SMOKE=1. Prints one "SMOKE {json}" line for tests/smoke.test.ts.
 export function runSmoke(win: BrowserWindow, blocked: string[]): void {
   const timer = setTimeout(() => app.exit(1), 40000)
   const js = <T>(code: string) => win.webContents.executeJavaScript(code) as Promise<T>
@@ -23,9 +23,10 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
   win.webContents.on('did-finish-load', async () => {
     const r: Record<string, unknown> = { title: win.getTitle(), appName: APP_NAME, failedLoads }
     r.rootChildren = await js('document.getElementById("root")?.children.length ?? 0')
-    r.cardforge = await js('typeof window.cardforge')
+    r.fateqviz = await js('typeof window.fateqviz')
     r.titlebar = await js('!!document.querySelector(\'[data-testid="titlebar"]\')')
     r.heading = await js('document.querySelector("h1")?.textContent')
+    r.logo = await until(async () => await js<boolean>(`(() => { const i = document.querySelector('[data-testid="logo"]'); return !!i && i.complete && i.naturalWidth > 0 })()`))
     r.frameless = JSON.stringify(win.getSize()) === JSON.stringify(win.getContentSize())
 
     r.testids = await js(`['btn-minimize','btn-maximize','btn-close'].map(i => !!document.querySelector('[data-testid="'+i+'"]'))`)

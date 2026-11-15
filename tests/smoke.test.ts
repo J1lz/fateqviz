@@ -6,7 +6,7 @@ import { APP_NAME } from '../src/shared/appName'
 // Needs a prior `electron-vite build` (npm test does it). Real Electron, real window.
 it('launches Electron: frameless window, title bar, fonts, window buttons, network blocked', () => {
   const electronPath = createRequire(import.meta.url)('electron') as unknown as string
-  const env: NodeJS.ProcessEnv = { ...process.env, CARDFORGE_SMOKE: '1' }
+  const env: NodeJS.ProcessEnv = { ...process.env, FATEQVIZ_SMOKE: '1' }
   delete env.ELECTRON_RUN_AS_NODE
   const r = spawnSync(electronPath, ['.'], { env, encoding: 'utf8', timeout: 60000 })
   expect(r.status).toBe(0)
@@ -16,6 +16,7 @@ it('launches Electron: frameless window, title bar, fonts, window buttons, netwo
 
   expect(res.title).toBe(APP_NAME)
   expect(res.heading).toBe(APP_NAME)
+  expect(res.logo).toBe(true)
   expect(res.frameless).toBe(true)
   expect(res.testids).toEqual([true, true, true])
   expect(res.regions.bar).toBe('drag')

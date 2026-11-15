@@ -4,7 +4,7 @@ Tick a box only after running the check.
 
 ## Stage 0a: Repo and scaffold
 - [x] npm install works
-- [x] npm run dev opens a window titled CardForge
+- [x] npm run dev opens a window titled Fateqviz
 - [x] npm test passes (unit test + Electron smoke test)
 - [x] No network requests at startup
 - [x] LICENSE, README, docs/LICENSES.md present
@@ -17,12 +17,18 @@ Tick a box only after running the check.
 - [x] CSP has font-src 'self', page fetch to the internet is rejected (smoke test)
 - [x] Contrast of token pairs at least 4.5 (unit test)
 - [x] npm run typecheck and npm test green three runs in a row
-- [x] Visual look of bar, buttons, notches, fonts (to verify by the user)
-- [x] Pressed state and focus outline look right (to verify by the user)
-- [x] Double click on the empty bar maximizes (to verify by the user)
+- [x] Visual look of bar, buttons, notches, fonts (confirmed by the user)
+- [x] Pressed state and focus outline look right (confirmed by the user)
+- [x] Double click on the empty bar maximizes (confirmed by the user)
 
 ## Stage 0b: Name and identity
-- [ ] 
+- [x] Name Fateqviz applied everywhere, old name absent from repo (tests/identity.test.ts, grep)
+- [x] docs/NAME-CHECK.md lists every source: searched or NOT CHECKED with link (unit test)
+- [x] assets/logo.svg: original, flat, no text/script/external refs (unit test); shown in title bar, loads under CSP (smoke test)
+- [x] `npm run notices` generates THIRD-PARTY-NOTICES.md, second run byte-identical (hash compare)
+- [x] npm run typecheck and npm test green three runs in a row
+- [ ] Trademark databases, Microsoft Store, Google Play searched manually by the user (see NAME-CHECK.md)
+- [ ] Look of the logo in the title bar (to verify by the user)
 
 ## Stage 1: Database layer
 - [ ] 

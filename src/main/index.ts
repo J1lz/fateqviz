@@ -4,7 +4,7 @@ import { APP_NAME } from '../shared/appName'
 import { runSmoke } from './smoke'
 
 const devUrl = process.env['ELECTRON_RENDERER_URL']
-const smoke = process.env['CARDFORGE_SMOKE'] === '1'
+const smoke = process.env['FATEQVIZ_SMOKE'] === '1'
 const blocked: string[] = []
 
 // Only local files and (in dev) the Vite dev server may be loaded. Everything else is cancelled.
@@ -67,7 +67,7 @@ function devDiagnostics(win: BrowserWindow): void {
   })
   wc.on('did-finish-load', async () => {
     const dom = await wc.executeJavaScript(
-      `({ rootChildren: document.getElementById('root')?.children.length, bodyTextLength: document.body.innerText.length, cardforge: typeof window.cardforge, h1: document.querySelector('h1')?.textContent, titlebar: !!document.querySelector('[data-testid="titlebar"]') })`
+      `({ rootChildren: document.getElementById('root')?.children.length, bodyTextLength: document.body.innerText.length, fateqviz: typeof window.fateqviz, h1: document.querySelector('h1')?.textContent, titlebar: !!document.querySelector('[data-testid="titlebar"]') })`
     )
     log('DOM', JSON.stringify(dom))
   })

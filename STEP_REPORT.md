@@ -1,3 +1,38 @@
+# Этап 0b: имя Fateqviz, логотип, notices (дата 2026-11-15)
+
+## Проверка имени (только факты, подробности и ссылки в docs/NAME-CHECK.md)
+Найдено агентом:
+- Apple App Store (iTunes Search API): "fateqviz" дал 7 приложений, ни одного с таким именем (Fate/Grand Order, Seal of Fate, FATE: Reawakened и др.); "fatequiz" дал 7, ни одного с таким именем (Deck of Fate, Assistant for Fate и др.). https://itunes.apple.com/search?term=fateqviz&entity=software
+- GitHub: "fateqviz" total_count 0; "fatequiz OR fateqwiz" дал 4 репозитория FateQuiz (yamashita-takahiro-44, MatheusYoshiura, jessica-mss, tintdang). https://api.github.com/search/repositories?q=fatequiz+OR+fateqwiz
+- npm: https://registry.npmjs.org/fateqviz вернул HTTP 404.
+- Домены fateqviz.com и fateqviz.app: fetch дал ENOTFOUND (DNS не разрешился с этой машины). Это не запрос к регистратору.
+- Веб-поиск "Fateqviz", "Fatequiz", "Fate Quiz", "Fateqwiz": страниц с точным термином нет; есть квизы и приложения на тему Fate (Super Quiz for Fate, Fate Spinner, Deck of Fate, ProProfs).
+NOT CHECKED (проверить вручную, ссылки в NAME-CHECK.md): USPTO, EUIPO TMview, WIPO Global Brand Database, Rospatent FIPS, Microsoft Store, Google Play, регистратор для доменов, Apple App Store для "Fateqwiz" (HTTP 403), все четыре написания в базах товарных знаков. Это снижение риска, не юридическая консультация.
+
+## Что изменено
+- Имя Fateqviz везде (README, package.json + productName, APP_NAME, index.html, плагин 'fateqviz-dev-csp', window.fateqviz, FateqvizApi, FATEQVIZ_SMOKE, smoke.ts/index.ts, smoke-dev.mjs, tests/smoke.test.ts, PLAN.md, CHECKLIST.md); package-lock.json обновлен через `npm install --package-lock-only`.
+- assets/logo.svg: карточка с чернильным контуром и золотой искрой, 3 цвета из токенов (paper, ink, gold), без текста, градиентов и внешних ссылок. В TitleBar левая декоративная звезда заменена на `<img alt="">` 24x24 (импорт файла, assetsInlineLimit 0, CSP не менялся). В electron.vite.config.ts добавлен `server.fs.allow` на корень репозитория, чтобы dev-сервер отдавал assets/ за пределами renderer root. css.d.ts: объявление `*.svg`.
+- smoke.ts, smoke-dev.mjs и tests/smoke.test.ts проверяют, что логотип реально загрузился (naturalWidth > 0).
+- scripts/notices.mjs и `npm run notices`: набор пакетов = react, react-dom и @fontsource/* из package.json плюс их runtime `dependencies` (scheduler). Проверено по out/renderer/assets: в бандле react-dom, scheduler и woff/woff2 трех шрифтов. Вывод детерминирован (без дат, сортировка, LF). Раздел шрифтов с copyright из LICENSE и заметка про Electron/Chromium.
+- tests/identity.test.ts (5 тестов), docs/NAME-CHECK.md, THIRD-PARTY-NOTICES.md, CHECKLIST (блок 0b, три пункта 0c с "(confirmed by the user)"), README, PLAN.
+- LICENSE, tokens.css, global.css, TitleBar.css, CSP не тронуты (git diff пуст). Ничего не закоммичено, bundle не создавался.
+
+## Проверка
+- `npm run typecheck` и `npm test`: 3 прогона подряд зеленые, затем еще один финальный; итог 4 файла, 24 теста (было 19).
+- `npm run notices` дважды: SHA256 982e593b16e90ad57b3e958b4f375d815138f224b8ab4e5aac53578c5bf346c7 и 982e593b16e90ad57b3e958b4f375d815138f224b8ab4e5aac53578c5bf346c7 (идентичны; Get-FileHash не использовал, sha256sum).
+- `npm run dev` 3 раза: `[dev] DOM {"rootChildren":1,"bodyTextLength":67,"fateqviz":"object","h1":"Fateqviz","titlebar":true}`, did-fail-load нет.
+- `npm run smoke:dev` 3 раза подряд: OK (heading "Fateqviz", failedLoads 0, logo true). После: процессов electron нет; остался один node, это MCP-сервер claude-mem (проверен по CommandLine), не наш.
+- Команда: `rg -i -l "card""forge" --glob '!node_modules' --glob '!out' --glob '!.git' --glob '!STEP_REPORT.md' --glob '!graphify-out' .` Результат: пусто (exit 1).
+- Em dash в новых файлах: 0.
+
+## Выполнено и только прочитано
+Выполнено: поиски и fetch из таблицы выше, все тесты, notices, dev, smoke:dev, grep. Только прочитано: PLAN.md, LICENSE-файлы шрифтов, TitleBar.css, tokens.css.
+
+## Не проверено
+Визуальный вид логотипа в заголовке окна (проверено лишь, что файл загрузился). Базы товарных знаков и магазины из списка NOT CHECKED. Obsidian-заметки сессии не вел (в ходе задачи не читал и не писал).
+
+---
+
 # Отчет: пустое окно в `npm run dev` (исправление)
 
 ## Корневая причина (с доказательствами)

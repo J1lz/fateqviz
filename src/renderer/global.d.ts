@@ -1,4 +1,4 @@
-export interface CardforgeApi {
+export interface FateqvizApi {
   minimize(): void
   toggleMaximize(): void
   close(): void
@@ -7,6 +7,6 @@ export interface CardforgeApi {
 }
 declare global {
   interface Window {
-    cardforge: CardforgeApi
+    fateqviz: FateqvizApi
   }
 }
