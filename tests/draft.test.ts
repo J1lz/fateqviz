@@ -24,6 +24,7 @@ describe('mapError', () => {
     const s = STRINGS[lang]
     it(`maps main messages (${lang})`, () => {
       expect(mapError('title must not be empty', s)).toBe(s.errTitleEmpty)
+      expect(mapError('name must not be empty', s)).toBe(s.errFolderEmpty)
       expect(mapError('term must not be empty', s)).toBe(s.errTermEmpty)
       expect(mapError('definition must not be empty', s)).toBe(s.errDefEmpty)
       expect(mapError('description is longer than 2000 characters', s)).toBe(s.errTooLong)

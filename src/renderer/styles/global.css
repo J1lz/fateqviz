@@ -1,5 +1,21 @@
 *, *::before, *::after { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; }
+
+/* Atmosphere layer: warm vignette, film grain and faint VHS scanlines on the backdrop only.
+   Static for now. Stage 4a (motion) and stage 13 (settings) can animate or switch it through these properties.
+   Tokens only: every color is a color-mix of tokens.css values. */
+:root {
+  --atmo-glow: color-mix(in srgb, var(--color-paper) 38%, transparent);
+  --atmo-vignette: color-mix(in srgb, var(--color-ink) 40%, transparent);
+  --atmo-scanline: color-mix(in srgb, var(--color-ink) 7%, transparent);
+  --atmo-scan-step: 3px;
+  --atmo-grain-opacity: 0.2;
+  --atmo-grain-size: 180px;
+  --atmo-glow-layer: radial-gradient(ellipse 70% 60% at 50% 42%, var(--atmo-glow), transparent 72%);
+  --atmo-vignette-layer: radial-gradient(ellipse at center, transparent 48%, var(--atmo-vignette) 118%);
+  --atmo-scan-layer: repeating-linear-gradient(to bottom, var(--atmo-scanline) 0 1px, transparent 1px var(--atmo-scan-step));
+}
+
 body {
   background: var(--color-bg);
   color: var(--color-ink);
@@ -7,5 +23,24 @@ body {
   overflow: hidden;
 }
 .app { display: flex; flex-direction: column; height: 100%; }
-.content { flex: 1; min-height: 0; overflow: auto; padding: 24px; }
+/* The backdrop of a scroll container does not scroll, so the vignette stays on the window edges. */
+.content {
+  position: relative; flex: 1; min-height: 0; overflow: auto; padding: 24px;
+  background-color: var(--color-bg);
+  background-image: var(--atmo-glow-layer), var(--atmo-vignette-layer);
+}
 .content h1 { font-family: var(--font-display); margin-top: 0; }
+
+/* Home poster stage: no text sits on the backdrop there, so grain and scanlines are allowed around it.
+   The stage paints above this layer and its body is flat paper. */
+.content:has(> .stage) {
+  overflow: hidden;
+  background-image: var(--atmo-scan-layer), var(--atmo-glow-layer), var(--atmo-vignette-layer);
+}
+.content:has(> .stage)::before {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: var(--color-ink); opacity: var(--atmo-grain-opacity);
+  -webkit-mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2.4 -1'/></filter><rect width='180' height='180' filter='url(%23g)'/></svg>");
+  mask-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 2.4 -1'/></filter><rect width='180' height='180' filter='url(%23g)'/></svg>");
+  -webkit-mask-size: var(--atmo-grain-size); mask-size: var(--atmo-grain-size);
+}

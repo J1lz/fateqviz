@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { t } from '../../strings'
 
-const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), [href], [tabindex]:not([tabindex="-1"])'
+const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [href], [tabindex]:not([tabindex="-1"])'
 
 // Shared dialog shell: focus moves in, Tab stays inside, Escape cancels, focus returns to the opener.
 export function Modal({ title, onCancel, children }: { title: string; onCancel: () => void; children: ReactNode }) {

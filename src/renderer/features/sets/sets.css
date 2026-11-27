@@ -1,6 +1,7 @@
 /* Tokens only: no raw colors here. No transitions or animations (stage 4a). */
 .page { max-width: 1100px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; font-family: var(--font-body); color: var(--color-ink); }
 .page__head { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.page__actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 
 .banner { margin: 0; padding: 8px 28px; background: var(--color-paper); border: var(--border-frame); border-radius: var(--radius-md); box-shadow: var(--shadow-card); font-family: var(--font-display); font-size: 28px; line-height: 1.2; overflow-wrap: anywhere; }
 .banner--editor { flex: 1; min-width: 0; text-align: center; font-size: 22px; }
@@ -10,25 +11,92 @@
 .btn--danger { color: var(--color-error); }
 .btn:disabled { opacity: 0.6; cursor: default; }
 .btn:active:not(:disabled) { box-shadow: var(--shadow-press); transform: translate(1px, 1px); }
-.btn:focus-visible, .icon-btn:focus-visible, .deck:focus-visible, input:focus-visible, textarea:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+.btn:focus-visible, .pill:focus-visible, .icon-btn:focus-visible, .deck:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
 
-.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 24px; padding: 4px 6px 8px 4px; }
+/* Folder filter bar */
+.filter-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; max-width: 100%; }
+.pill { display: inline-flex; align-items: center; gap: 8px; max-width: 100%; padding: 6px 16px; font: 700 15px/1.25 var(--font-body); color: var(--color-ink); background: var(--color-paper); border: var(--border-input); border-radius: var(--radius-button); box-shadow: var(--shadow-press); cursor: pointer; text-align: left; }
+.pill--active { padding: 4px 14px; background: var(--color-paper); border: var(--border-frame); box-shadow: var(--shadow-button); outline: 2px solid var(--color-accent); outline-offset: 2px; }
+.pill--new { background: var(--color-gold); border: var(--border-input); }
+.pill:active:not(:disabled) { box-shadow: var(--shadow-press); transform: translate(1px, 1px); }
+.pill__name { min-width: 0; overflow-wrap: anywhere; }
+.pill__count { flex: none; padding: 1px 8px; background: var(--color-paper); border: var(--border-divider); border-radius: var(--radius-button); font-size: 13px; color: var(--color-ink-soft); }
+.pill--active .pill__count { background: var(--color-gold); border-color: var(--color-ink); color: var(--color-ink); }
 
-/* Deck tile */
-.deck { --tone: var(--color-accent); display: block; padding: 0; font: inherit; color: var(--color-ink); text-align: center; cursor: pointer; aspect-ratio: 4 / 4.6; background: var(--color-paper); border: var(--border-frame); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(196px, 1fr)); gap: 22px; padding: 4px 8px 10px 4px; }
+
+/* Home: framed 1930s poster stage. Halftone only in the outer frame band; the body inside the
+   double rule is flat paper, so every heading, button, pill and tile label sits on flat paper. */
+.stage {
+  --stage-dot: color-mix(in srgb, var(--color-ink-soft) 42%, transparent);
+  position: relative; display: flex; flex-direction: column; height: 100%; max-width: 1100px; margin: 0 auto; padding: 13px;
+  font-family: var(--font-body); color: var(--color-ink);
+  background-color: var(--color-paper);
+  background-image: radial-gradient(circle, var(--stage-dot) 0 0.8px, transparent 1.3px);
+  background-size: 5px 5px;
+  border: var(--border-frame); border-radius: var(--radius-md); box-shadow: var(--shadow-card);
+}
+.stage::before, .stage::after { content: ''; position: absolute; pointer-events: none; }
+.stage::before { inset: 6px; border: 2px solid var(--color-ink); border-radius: var(--radius-sm); }
+.stage::after { inset: 10px; border: 1px solid var(--color-ink-soft); border-radius: 3px; }
+.stage__body { position: relative; z-index: 1; flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 10px; padding: 10px 18px 16px; background: var(--color-paper); }
+.stage__head { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.stage__heading { display: flex; align-items: center; justify-content: center; gap: 14px; max-width: 100%; padding: 0 70px; }
+.stage__title { margin: 0; min-width: 0; font: 400 clamp(26px, 3.4vw, 38px)/1.12 var(--font-display); letter-spacing: 0.03em; text-transform: uppercase; text-align: center; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+.stage__star { flex: none; width: 22px; height: 22px; fill: var(--color-gold); stroke: var(--color-ink); stroke-width: 1.6; stroke-linejoin: round; }
+.stage__actions { justify-content: center; }
+.stage__rule { position: relative; display: flex; align-items: center; justify-content: center; height: 16px; margin: 0 6px; }
+.stage__rule::before { content: ''; position: absolute; left: 0; right: 0; top: 5px; border-top: 5px double var(--color-ink); }
+.stage__rule-star { position: relative; box-sizing: content-box; width: 16px; height: 16px; padding: 0 8px; background: var(--color-paper); fill: var(--color-gold); stroke: var(--color-ink); stroke-width: 1.8; stroke-linejoin: round; }
+.stage__scroll { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 14px; overflow: auto; padding: 4px 4px 0; scrollbar-width: thin; scrollbar-color: var(--color-ink-soft) var(--color-paper); scrollbar-gutter: stable; }
+
+/* Corner ornaments (original SVG in HomePage.tsx): in the frame band or outside the stage, never over text. */
+.orn { position: absolute; z-index: 2; width: 92px; height: 62px; overflow: visible; pointer-events: none; }
+.orn--tl { top: -18px; left: -20px; }
+.orn--tr { top: -18px; right: -20px; transform: scaleX(-1); }
+.orn--bl { bottom: -14px; left: -16px; width: 68px; height: 46px; transform: scaleY(-1); }
+.orn--br { bottom: -12px; right: -14px; width: 72px; height: 48px; }
+.orn--gold { --orn-fill: var(--color-gold); }
+.orn--rose { --orn-fill: color-mix(in srgb, var(--color-error) 70%, var(--color-paper)); }
+.orn path { stroke: var(--color-ink); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.orn .orn__fill { fill: var(--orn-fill); }
+.orn .orn__shade { fill: color-mix(in srgb, var(--orn-fill) 65%, var(--color-ink)); }
+.orn .orn__line { fill: none; stroke: color-mix(in srgb, var(--orn-fill) 45%, var(--color-ink)); stroke-width: 1.2; }
+.orn .orn__star { fill: var(--color-paper); stroke-width: 2.4; }
+.orn .orn__dash { fill: none; stroke-width: 1.4; stroke-dasharray: 3 3; }
+
+/* Deck tile: cream playing card. Thick outer outline, thin inset frame, flat paper title area,
+   light warm halftone only in the thin top band and the lower zone, count pill on flat paper. */
+.deck {
+  --tone: var(--color-ink-soft);
+  --zone-bg: color-mix(in srgb, var(--tone) 13%, var(--color-paper));
+  --zone-dot: color-mix(in srgb, var(--tone) 52%, var(--color-paper));
+  --zone-hatch: color-mix(in srgb, var(--tone) 14%, transparent);
+  display: block; padding: 6px; font: inherit; color: var(--color-ink); text-align: center; cursor: pointer; aspect-ratio: 5 / 6;
+  background: var(--color-paper); border: var(--border-frame); border-radius: var(--radius-card); box-shadow: var(--shadow-card);
+}
 .deck:hover { outline: 3px solid var(--color-accent); outline-offset: 2px; }
-.deck--t0 { --tone: var(--color-accent); }
-.deck--t1 { --tone: var(--color-error); }
-.deck--t2 { --tone: var(--color-success); }
-.deck--t3 { --tone: var(--color-gold); }
-.deck--t4 { --tone: var(--color-ink-soft); }
-.deck--t5 { --tone: color-mix(in srgb, var(--color-accent) 50%, var(--color-gold)); }
-.deck__inner { display: grid; grid-template-rows: 1fr auto 1fr; width: 100%; height: 100%; overflow: hidden; border-radius: calc(var(--radius-card) - 4px); }
-.deck__zone { display: block; background-color: color-mix(in srgb, var(--tone) 55%, var(--color-ink)); background-image: radial-gradient(circle at 50% 50%, var(--color-ink-soft) 0 22%, transparent 24%); background-size: 9px 9px; }
-.deck__zone--bottom { display: flex; align-items: flex-end; justify-content: center; padding-bottom: 12px; background-image: repeating-linear-gradient(135deg, var(--color-ink-soft) 0 2px, transparent 2px 7px); }
-.deck__label { display: block; padding: 10px 12px; background: var(--color-paper); border-top: var(--border-input); border-bottom: var(--border-input); font: 700 19px/1.25 var(--font-body); overflow-wrap: anywhere; }
+.deck--t0 { --tone: color-mix(in srgb, var(--color-ink-soft) 70%, var(--color-gold)); }
+.deck--t1 { --tone: color-mix(in srgb, var(--color-error) 60%, var(--color-ink-soft)); }
+.deck--t2 { --tone: color-mix(in srgb, var(--color-gold) 70%, var(--color-ink-soft)); }
+.deck--t3 { --tone: color-mix(in srgb, var(--color-accent) 55%, var(--color-ink-soft)); }
+.deck--t4 { --tone: color-mix(in srgb, var(--color-success) 55%, var(--color-ink-soft)); }
+.deck--t5 { --tone: var(--color-ink-soft); }
+.deck__inner { display: grid; grid-template-rows: 16px minmax(92px, 1.2fr) minmax(52px, 1fr); width: 100%; height: 100%; overflow: hidden; border: var(--border-input); border-radius: calc(var(--radius-card) - 7px); }
+.deck__zone {
+  display: block; background-color: var(--zone-bg);
+  background-image: radial-gradient(circle, var(--zone-dot) 0 1px, transparent 1.5px), radial-gradient(circle, var(--zone-dot) 0 1px, transparent 1.5px);
+  background-size: 6px 6px; background-position: 0 0, 3px 3px;
+}
+.deck__zone--top { border-bottom: var(--border-input); }
+.deck__zone--bottom {
+  display: flex; align-items: flex-end; justify-content: center; padding: 8px 8px 11px; border-top: var(--border-input);
+  background-image: radial-gradient(circle, var(--zone-dot) 0 1px, transparent 1.5px), radial-gradient(circle, var(--zone-dot) 0 1px, transparent 1.5px), repeating-linear-gradient(135deg, var(--zone-hatch) 0 1px, transparent 1px 5px);
+  background-size: 6px 6px, 6px 6px, auto; background-position: 0 0, 3px 3px, 0 0;
+}
+.deck__label { display: flex; align-items: center; justify-content: center; min-height: 0; padding: 8px 10px; background: var(--color-paper); font: 700 17px/1.25 var(--font-body); overflow-wrap: anywhere; }
 .deck__clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
-.deck__pill { padding: 2px 14px; background: var(--color-paper); border: var(--border-input); border-radius: var(--radius-button); font: 700 14px var(--font-body); }
+.deck__pill { padding: 2px 14px; background: var(--color-paper); border: var(--border-input); border-radius: var(--radius-button); box-shadow: var(--shadow-press); font: 700 14px/1.4 var(--font-body); }
 
 .empty { padding: 32px; text-align: center; background: var(--color-paper); border: var(--border-frame); border-radius: var(--radius-card); box-shadow: var(--shadow-card); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .empty p { margin: 0; }
@@ -38,7 +106,7 @@
 .panel { background: var(--color-paper); border: var(--border-frame); border-radius: var(--radius-card); box-shadow: var(--shadow-card); padding: 16px; margin: 0; }
 .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 12px; font-weight: 700; }
 .field:last-child { margin-bottom: 0; }
-input, textarea { font: 400 16px var(--font-body); color: var(--color-ink); background: var(--color-paper); border: var(--border-input); border-radius: var(--radius-input); padding: 8px 10px; min-width: 0; }
+input, textarea, select { font: 400 16px var(--font-body); color: var(--color-ink); background: var(--color-paper); border: var(--border-input); border-radius: var(--radius-input); padding: 8px 10px; min-width: 0; max-width: 100%; }
 textarea { resize: vertical; }
 .section-title { margin: 8px 0 0; font: 400 22px var(--font-display); }
 .section-title span { font: 700 15px var(--font-body); color: var(--color-ink-soft); }

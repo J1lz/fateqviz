@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { Card, Result, SetWithCount } from '../../../shared/dbTypes'
+import type { Card, Folder, Result, SetWithCount } from '../../../shared/dbTypes'
 import { cardCountLabel } from '../../../shared/plural'
 import { lang, t } from '../../strings'
 import { CardRow } from './CardRow'
@@ -10,8 +10,9 @@ import './sets.css'
 
 const api = () => window.fateqviz.db
 
-export function SetEditor({ setId, onBack }: { setId: number; onBack: () => void }) {
+export function SetEditor({ setId, onBack }: { setId: number; onBack: (folderId?: number | null) => void }) {
   const [set, setSet] = useState<SetWithCount | null>(null)
+  const [folders, setFolders] = useState<Folder[]>([])
   const [cards, setCards] = useState<Card[]>([])
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -22,6 +23,7 @@ export function SetEditor({ setId, onBack }: { setId: number; onBack: () => void
   const [addError, setAddError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
   const termRef = useRef<HTMLInputElement>(null)
+  const folderRef = useRef<number | null | undefined>(undefined)
 
   // Every write goes through one queue, so a blur-save always finishes before the next move or delete starts.
   const queue = useRef<Promise<unknown>>(Promise.resolve())
@@ -38,13 +40,16 @@ export function SetEditor({ setId, onBack }: { setId: number; onBack: () => void
 
   useEffect(() => {
     void (async () => {
-      const [s, c] = await Promise.all([callApi(api().getSet(setId)), callApi(api().listCards(setId))])
+      const [s, c, f] = await Promise.all([callApi(api().getSet(setId)), callApi(api().listCards(setId)), callApi(api().listFolders())])
       if (!s.ok) return setError(mapError(s.error, t))
       if (!c.ok) return setError(mapError(c.error, t))
+      if (!f.ok) return setError(mapError(f.error, t))
+      folderRef.current = s.data.folder_id
       setSet(s.data)
       setTitle(s.data.title)
       setDescription(s.data.description)
       setCards(c.data)
+      setFolders(f.data)
     })()
   }, [setId])
 
@@ -65,9 +70,19 @@ export function SetEditor({ setId, onBack }: { setId: number; onBack: () => void
     }
     const s = await enqueue(() => api().updateSet(setId, { title, description }))
     if (s) {
+      folderRef.current = s.folder_id
       setSet(s)
       setTitle(s.title)
       setDescription(s.description)
+    }
+  }
+
+  const moveFolder = async (raw: string) => {
+    const folderId = raw === '' ? null : Number(raw)
+    const s = await enqueue(() => api().moveSet(setId, folderId))
+    if (s) {
+      folderRef.current = s.folder_id
+      setSet(s)
     }
   }
 
@@ -112,7 +127,7 @@ export function SetEditor({ setId, onBack }: { setId: number; onBack: () => void
   }
   const back = async () => {
     await queue.current
-    onBack()
+    onBack(folderRef.current)
   }
   const remove = async () => {
     await queue.current
@@ -143,6 +158,20 @@ export function SetEditor({ setId, onBack }: { setId: number; onBack: () => void
             <label className="field">
               <span>{t.fieldDescription}</span>
               <textarea data-testid="set-desc-input" rows={2} value={description} onChange={(e) => setDescription(e.target.value)} onBlur={saveSet} />
+            </label>
+            <label className="field">
+              <span>{t.folder}</span>
+              <select
+                data-testid="set-folder-select"
+                aria-label={t.folder}
+                value={set.folder_id ?? ''}
+                onChange={(e) => void moveFolder(e.target.value)}
+              >
+                <option value="">{t.noFolder}</option>
+                {folders.map((f) => (
+                  <option key={f.id} value={f.id}>{f.name}</option>
+                ))}
+              </select>
             </label>
           </section>
           <h2 className="section-title">{t.cardsHeading} <span data-testid="editor-count">{cardCountLabel(cards.length, lang)}</span></h2>

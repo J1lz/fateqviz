@@ -54,6 +54,7 @@ function check(r) {
   ok(r.userData === dataDir, `userData is ${r.userData}, expected the temp folder`)
   ok(JSON.stringify(r.scenario?.tile) === JSON.stringify(r.scenario?.expectedTile), `tile ${JSON.stringify(r.scenario?.tile)}`)
   ok(JSON.stringify(r.scenario?.afterMoves) === 'true', 'card scenario (add/edit/delete/move) failed')
+  ok(r.scenario?.renamedHeading === true, 'folder scenario (create/move/rename) failed')
   return bad
 }
 

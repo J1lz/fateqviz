@@ -4,8 +4,8 @@
 
 ## Panel to stage mapping
 
-- Left panel, decks list: stage 2 deck tiles (thick ink outline, hard offset shadow, decorative zone on top, flat paper label, count pill).
-- Middle panel, flashcard study: stages 4 and 4a flashcard look (stacked front and back cards, double outline, Know and Repeat pill buttons).
+- Left panel, decks list: stage 2 deck tiles (light cream playing card with thick ink outline, crisp inner inset double-outline frame, hard offset shadow, thin decorative band on top, flat paper title area, warm vintage halftone lower zone, count pill on flat paper) inside a framed 1930s poster stage.
+- Middle panel, flashcard study: stages 4 and 4a flashcard look (stacked front and back cards, double outline, Know and Repeat pill buttons). Requirement for Stage 4/4a: the back face of a FlashCard must display a compact header with the card's front title/term (plus a Front/Back indicator) on flat paper above the answer/definition, so context is preserved after flipping.
 - Right panel, test mode: stage 6 test answers and the correct and wrong states (answer bars with check and cross icons).
 
 ## Rules

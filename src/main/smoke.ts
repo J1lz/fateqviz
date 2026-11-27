@@ -2,7 +2,7 @@ import { app, BrowserWindow, session } from 'electron'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { APP_NAME } from '../shared/appName'
-import { cardCountLabel } from '../shared/plural'
+import { cardCountLabel, setCountLabel } from '../shared/plural'
 import { STRINGS, langOf } from '../renderer/strings'
 import { DB_FILE, closeDb } from './db/connection'
 
@@ -17,8 +17,13 @@ async function until(cond: () => boolean | Promise<boolean>, ms = 5000): Promise
 }
 
 const SET_TITLE = 'Smoke set'
+const SET_TWO = 'Second set'
+const SET_THREE = 'Folder set'
+const FOLDER_ONE = 'Работа'
+const FOLDER_RENAMED = 'Работа 2026'
+const FOLDER_OTHER = 'Архив'
 const TERMS = ['T1', 'T2', 'T3', 'T4', 'T5']
-type Row = { id: number; title: string; card_count: number }
+type Row = { id: number; folder_id: number | null; title: string; card_count: number }
 
 // Real-window checks, driven by FATEQVIZ_SMOKE=1. FATEQVIZ_SMOKE_PHASE: "1" (default) window checks + create scenario,
 // "2" persistence + delete scenario in a new process, "shots" screenshots into FATEQVIZ_SHOTS_DIR.
@@ -27,7 +32,13 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
   const phase = process.env['FATEQVIZ_SMOKE_PHASE'] ?? '1'
   const timer = setTimeout(() => app.exit(1), 90000)
   const wc = win.webContents
-  const js = <T>(code: string) => wc.executeJavaScript(code) as Promise<T>
+  const js = async <T>(code: string) => {
+    try {
+      return (await wc.executeJavaScript(code)) as T
+    } catch (e) {
+      throw new Error(`${String(e)} in: ${code.slice(0, 120)}`)
+    }
+  }
   const q = (id: string) => `document.querySelector('[data-testid="${id}"]')`
   const row = (i: number, id: string) => `document.querySelectorAll('[data-testid="card-row"]')[${i}].querySelector('[data-testid="${id}"]')`
   const click = (id: string) => js(`${q(id)}.click()`)
@@ -40,6 +51,8 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
   // Controlled React inputs: native value setter, then a real input event.
   const setValue = (el: string, v: string) =>
     js(`(() => { const e = ${el}; const p = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(p, 'value').set.call(e, ${JSON.stringify(v)}); e.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+  const setSelect = (el: string, v: string) =>
+    js(`(() => { const e = ${el}; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, ${JSON.stringify(v)}); e.dispatchEvent(new Event('change', { bubbles: true })) })()`)
   const terms = () => js<string[]>(`[...document.querySelectorAll('[data-testid="card-term"]')].map(e => e.value)`)
   const defs = () => js<string[]>(`[...document.querySelectorAll('[data-testid="card-def"]')].map(e => e.value)`)
   const termsAre = (want: string[]) => until(async () => JSON.stringify(await terms()) === JSON.stringify(want))
@@ -59,10 +72,16 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     return seen
   }
   const sets = () => js<{ ok: boolean; data: Row[] }>('window.fateqviz.db.listSets()')
+  const folders = () => js<{ ok: boolean; data: { id: number; name: string }[] }>('window.fateqviz.db.listFolders()')
   const cards = (id: number) => js<{ ok: boolean; data: { term: string; definition: string }[] }>(`window.fateqviz.db.listCards(${id})`)
   const homeLoaded = () => until(() => js<boolean>(`${q('home')}?.dataset.loaded === 'true'`))
   const editorLoaded = () => until(() => js<boolean>(`${q('editor')}?.dataset.loaded === 'true'`))
   const tile = async () => ({ title: await text('deck-title'), count: await text('deck-count'), tiles: await count('deck') })
+  const tileTitles = () => js<string[]>(`[...document.querySelectorAll('[data-testid="deck-title"]')].map(e => e.textContent)`)
+  const pillCounts = () =>
+    js<{ all: string | null; unsorted: string | null; folders: { name: string | null; count: string | null; pressed: string | null }[] }>(
+      `({ all: ${q('pill-all-count')}?.textContent ?? null, unsorted: ${q('pill-unsorted-count')}?.textContent ?? null, folders: [...document.querySelectorAll('[data-testid="pill-folder"]')].map(b => ({ name: b.querySelector('[data-testid="pill-folder-name"]')?.textContent ?? null, count: b.querySelector('[data-testid="pill-folder-count"]')?.textContent ?? null, pressed: b.getAttribute('aria-pressed') })) })`
+    )
   const reloaded = async () => {
     const p = new Promise<void>((r) => wc.once('did-finish-load', () => r()))
     wc.reload()
@@ -80,8 +99,8 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     const a: Record<string, unknown> = {}
     await homeLoaded()
     a.emptyShown = await exists('empty')
-    await js('document.activeElement.blur()')
-    a.homeTabs = await tabs(8)
+    await js('document.activeElement?.blur()')
+    a.homeTabs = await tabs(10)
 
     // dialog: role, aria, focus in, trap, Escape, focus back to the opener
     await focus('btn-new-set')
@@ -155,17 +174,143 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await until(async () => (await count('deck')) === 1)
     a.tile = await tile()
     a.expectedTile = { title: SET_TITLE, count: cardCountLabel(4, lang), tiles: 1 }
+
+    // Stage 3: folders. Create a second set so we have two unsorted sets.
+    await click('btn-new-set')
+    await waitFor('dialog')
+    await setValue(q('new-title'), SET_TWO)
+    await click('new-create')
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-back')
+    await homeLoaded()
+    await until(async () => (await count('deck')) === 2)
+
+    // Create a folder "Работа" through the dialog (with empty-name validation first)
+    await focus('btn-new-folder')
+    await click('btn-new-folder')
+    a.folderDialogOpened = await waitFor('dialog')
+    await click('folder-save')
+    a.folderEmptyError = (await waitFor('folder-error')) && (await text('folder-error')) === S.errFolderEmpty
+    a.folderEmptyErrorIcon = await js(`!!${q('folder-error')}?.querySelector('svg')`)
+    await setValue(q('folder-name'), FOLDER_ONE)
+    await click('folder-save')
+    await gone('dialog')
+    await until(async () => (await text('home-heading')) === FOLDER_ONE)
+    a.newFolderSelected = await js(`${q('pill-folder')}?.getAttribute('aria-pressed') === 'true'`)
+    a.newFolderEmpty = (await exists('empty')) && (await count('deck')) === 0
+
+    // Create a set while the folder is selected: it lands inside the folder
+    await click('btn-new-set')
+    await waitFor('dialog')
+    await setValue(q('new-title'), SET_THREE)
+    await click('new-create')
+    await waitFor('editor')
+    await editorLoaded()
+    const folderId = (await folders()).data[0].id
+    a.createdInFolder = await js(`${q('set-folder-select')}.value === ${JSON.stringify(String(folderId))}`)
+    await click('btn-back')
+    await homeLoaded()
+    await until(async () => (await count('deck')) === 1)
+    a.folderStaySelected = (await text('home-heading')) === FOLDER_ONE && (await text('deck-title')) === SET_THREE
+
+    // Switch to "All sets" (3 sets), open the second set, move it into the folder through the editor select
+    await click('pill-all')
+    await until(async () => (await count('deck')) === 3)
+    a.allShowsThree = (await tileTitles()).sort()
+    await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.includes(${JSON.stringify(SET_TWO)})).click()`)
+    await waitFor('editor')
+    await editorLoaded()
+    await setSelect(q('set-folder-select'), String(folderId))
+    a.movedInDb = await until(async () => (await sets()).data.find((x) => x.title === SET_TWO)?.folder_id === folderId)
+    await click('btn-back')
+    await homeLoaded()
+    await until(async () => (await count('deck')) === 3)
+    a.keptAllFilter = await js(`${q('pill-all')}?.getAttribute('aria-pressed') === 'true'`)
+
+    // Check pill counts, Unsorted (only SET_TITLE), and folder view (SET_TWO and SET_THREE)
+    a.pillsAfterMove = await pillCounts()
+    await click('pill-unsorted')
+    await until(async () => (await count('deck')) === 1)
+    a.unsortedTitles = await tileTitles()
+    await click('pill-folder')
+    await until(async () => (await count('deck')) === 2)
+    a.folderTitles = (await tileTitles()).sort()
+
+    // Rename the folder; also try a duplicate name and see the error
+    const otherRes = await js<{ ok: boolean; data: { id: number } }>(`window.fateqviz.db.createFolder(${JSON.stringify(FOLDER_OTHER)})`)
+    await reloaded()
+    await homeLoaded()
+    await js(`[...document.querySelectorAll('[data-testid="pill-folder"]')].find(b => b.textContent.startsWith(${JSON.stringify(FOLDER_ONE)})).click()`)
+    await until(async () => (await text('home-heading')) === FOLDER_ONE)
+    await click('btn-rename-folder')
+    await waitFor('dialog')
+    a.renamePrefilled = await js(`${q('folder-name')}.value === ${JSON.stringify(FOLDER_ONE)}`)
+    await setValue(q('folder-name'), FOLDER_OTHER.toLowerCase())
+    await click('folder-save')
+    a.duplicateFolderError = (await waitFor('folder-error')) && (await text('folder-error')) === S.errFolderDuplicate
+    await setValue(q('folder-name'), FOLDER_RENAMED)
+    await click('folder-save')
+    await gone('dialog')
+    a.renamedHeading = await until(async () => (await text('home-heading')) === FOLDER_RENAMED)
+    await js(`window.fateqviz.db.deleteFolder(${otherRes.data.id})`)
+    await reloaded()
+    await homeLoaded()
+    await until(async () => (await count('deck')) === 3)
+
+    // Accessible names and Tab reachability on home with folder selected
+    await click('pill-folder')
+    await until(async () => (await count('deck')) === 2)
+    await js('document.activeElement?.blur()')
+    a.folderHomeTabs = await tabs(12)
+    a.noHorizOverflow = await js('document.documentElement.scrollWidth <= window.innerWidth')
     return a
   }
 
   async function scenarioB(S: (typeof STRINGS)['en'], lang: 'en' | 'ru') {
     const b: Record<string, unknown> = {}
     await homeLoaded()
+    await until(async () => (await count('deck')) === 3)
+    b.persistedPills = await pillCounts()
+    await click('pill-folder')
+    await until(async () => (await count('deck')) === 2)
+    b.persistedFolderHeading = await text('home-heading')
+    b.persistedFolderTitles = (await tileTitles()).sort()
+
+    // Delete folder: cancel first and check nothing changed, then confirm; sets remain and appear under Unsorted and All sets
+    await focus('btn-delete-folder')
+    await click('btn-delete-folder')
+    b.folderConfirmOpened = await waitFor('dialog')
+    b.folderConfirmBody = await text('confirm-body')
+    b.expectedFolderConfirmBody = S.confirmDeleteFolderBody.replace('{name}', FOLDER_RENAMED).replace('{count}', setCountLabel(2, lang))
+    await click('confirm-cancel')
+    b.folderCancelClosed = await gone('dialog')
+    b.folderStillThere = (await folders()).data.length === 1 && (await text('home-heading')) === FOLDER_RENAMED
+    await click('btn-delete-folder')
+    await waitFor('dialog')
+    await click('confirm-ok')
+    await gone('dialog')
+    await until(async () => (await count('deck')) === 3)
+    b.selectedAllAfterFolderDelete = await js(`${q('pill-all')}?.getAttribute('aria-pressed') === 'true'`)
+    b.foldersLeft = (await folders()).data.length
+    b.allTitlesAfterFolderDelete = (await tileTitles()).sort()
+    await click('pill-unsorted')
+    await until(async () => (await count('deck')) === 3)
+    b.unsortedTitlesAfterFolderDelete = (await tileTitles()).sort()
+    await click('pill-all')
+    await until(async () => (await count('deck')) === 3)
+
+    // Clean up the two extra sets, then run the stage 2 set persistence & delete check on SET_TITLE
+    for (const extra of (await sets()).data.filter((s) => s.title !== SET_TITLE)) {
+      await js(`window.fateqviz.db.deleteSet(${extra.id})`)
+    }
+    await reloaded()
+    await homeLoaded()
     await until(async () => (await count('deck')) === 1)
     b.tile = await tile()
     b.expectedTile = { title: SET_TITLE, count: cardCountLabel(4, lang), tiles: 1 }
-    await js('document.activeElement.blur()')
-    b.homeTabs = await tabs(8)
+    await js('document.activeElement?.blur()')
+    b.homeTabs = await tabs(10)
     await click('deck')
     b.editorOpened = (await waitFor('editor')) && (await editorLoaded())
     b.terms = await terms()
@@ -221,7 +366,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await reloaded()
     await homeLoaded()
     await until(async () => (await count('deck')) === 6)
-    await js('document.activeElement.blur()')
+    await js('document.activeElement?.blur()')
     await shot(dir, 'stage2-home.png')
     // editor with 5 cards: pick the tile by its title (list order is the db's business)
     await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.startsWith('Неправильные')).click()`)
@@ -232,6 +377,35 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('btn-delete-set')
     await waitFor('dialog')
     await shot(dir, 'stage2-confirm.png')
+    await click('confirm-cancel')
+    await gone('dialog')
+
+    // Stage 3 screenshots: 3 folders (including a long name), one selected, delete confirm, and editor folder select
+    const f1 = (await js<{ ok: true; data: { id: number } }>(`window.fateqviz.db.createFolder('Английский язык')`)).data.id
+    const f2 = (await js<{ ok: true; data: { id: number } }>(`window.fateqviz.db.createFolder('Органическая химия и биохимия: подготовка к весенней сессии')`)).data.id
+    await js(`window.fateqviz.db.createFolder('История и география')`)
+    const allSets = (await sets()).data
+    for (const s of allSets) {
+      if (s.title === 'Слова' || s.title.startsWith('Неправильные')) await js(`window.fateqviz.db.moveSet(${s.id}, ${f1})`)
+      else if (s.title === 'Biology' || s.title.startsWith('Introduction')) await js(`window.fateqviz.db.moveSet(${s.id}, ${f2})`)
+    }
+    await reloaded()
+    await homeLoaded()
+    await until(async () => (await count('deck')) === 6)
+    await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.startsWith('Неправильные')).click()`)
+    await waitFor('editor')
+    await editorLoaded()
+    await until(async () => (await count('card-row')) === 5)
+    await shot(dir, 'stage3-editor-folder.png')
+    await click('btn-back')
+    await homeLoaded()
+    await js(`[...document.querySelectorAll('[data-testid="pill-folder"]')].find(b => b.textContent.startsWith('Английский')).click()`)
+    await until(async () => (await count('deck')) === 2)
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage3-folders.png')
+    await click('btn-delete-folder')
+    await waitFor('dialog')
+    await shot(dir, 'stage3-folder-confirm.png')
     void S
     return { dir, tiles: 6 }
   }

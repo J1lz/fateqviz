@@ -62,7 +62,17 @@ Tick a box only after running the check.
 - [ ] Manual restart check in `npm run dev` with real data (to verify by the user)
 
 ## Stage 3: Folders
-- [ ] 
+- [x] Filter bar above the grid: "All sets", "Unsorted", each folder with its set count, "+ New folder", active state with aria-pressed, wraps without horizontal overflow (smoke, executed)
+- [x] Create folder dialog with validation (empty, too long, case-insensitive duplicate in the renderer) and icon; creating selects the new folder (smoke and unit tests, executed)
+- [x] Selected folder shows Rename and Delete folder; delete asks via ConfirmDialog stating sets are kept and moved to Unsorted, cancel keeps the folder, confirm deletes the folder and returns to "All sets" while keeping its sets (smoke launch 1 and 2, executed)
+- [x] Editor "Folder" select moves the set immediately; returning to home keeps the filter if the set still matches it (smoke and unit tests, executed)
+- [x] Creating a set while a folder is selected creates it inside that folder (smoke, executed)
+- [x] Plural labels for "N sets" in EN and RU, pure folder logic tested in tests/folders.test.ts (unit tests, executed)
+- [x] typecheck and npm test green three runs in a row; notices unchanged; dev x3 and smoke:dev x3 (executed)
+- [x] Real %APPDATA%\Fateqviz unchanged (count, listing hash, sha256 of the db)
+- [x] Screenshots written to docs/design/screens (stage3-folders.png, stage3-folder-confirm.png, stage3-editor-folder.png)
+- [ ] Visual check of the screens against the reference (to verify by the user)
+- [ ] Manual restart check in `npm run dev` with real data (to verify by the user)
 
 ## Stage 4: Flashcards mode
 - [ ] 

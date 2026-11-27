@@ -19,6 +19,7 @@ export function checkTitle(title: string): TitleCheck {
 // Raw main-process message to localized text. Unknown messages fall back to the generic database error.
 export function mapError(raw: string, s: Strings): string {
   if (/^title must not be empty/.test(raw)) return s.errTitleEmpty
+  if (/^name must not be empty/.test(raw)) return s.errFolderEmpty
   if (/^term must not be empty/.test(raw)) return s.errTermEmpty
   if (/^definition must not be empty/.test(raw)) return s.errDefEmpty
   if (/is longer than/.test(raw)) return s.errTooLong

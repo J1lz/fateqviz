@@ -3,7 +3,7 @@ import { t } from '../../strings'
 import { callApi, checkTitle, mapError } from './draft'
 import { ErrorNote, Modal } from './Modal'
 
-export function NewSetDialog({ onCreated, onCancel }: { onCreated: (id: number) => void; onCancel: () => void }) {
+export function NewSetDialog({ folderId = null, onCreated, onCancel }: { folderId?: number | null; onCreated: (id: number) => void; onCancel: () => void }) {
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -17,7 +17,7 @@ export function NewSetDialog({ onCreated, onCancel }: { onCreated: (id: number) 
       return
     }
     setBusy(true)
-    const r = await callApi(window.fateqviz.db.createSet({ title, description }))
+    const r = await callApi(window.fateqviz.db.createSet({ title, description, folderId }))
     setBusy(false)
     if (r.ok) onCreated(r.data.id)
     else setError(mapError(r.error, t))

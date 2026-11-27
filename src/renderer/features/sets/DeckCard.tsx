@@ -2,12 +2,14 @@ import type { SetWithCount } from '../../../shared/dbTypes'
 import { cardCountLabel } from '../../../shared/plural'
 import { lang } from '../../strings'
 
-// Tile look: texture only on the two decorative zones, text only on flat paper (label and pill).
+// Playing-card tile: cream face, thick outer outline, thin inset frame (double outline).
+// Texture lives only in the two decorative zones (thin top band, lower halftone zone).
+// Text sits only on flat paper: the title area and the count pill.
 export function DeckCard({ set, index, onOpen }: { set: SetWithCount; index: number; onOpen: () => void }) {
   return (
     <button type="button" className={`deck deck--t${index % 6}`} data-testid="deck" onClick={onOpen}>
       <span className="deck__inner">
-        <span className="deck__zone" aria-hidden="true" />
+        <span className="deck__zone deck__zone--top" aria-hidden="true" />
         <span className="deck__label"><span className="deck__clamp" data-testid="deck-title">{set.title}</span></span>
         <span className="deck__zone deck__zone--bottom">
           <span className="deck__pill" data-testid="deck-count">{cardCountLabel(set.card_count, lang)}</span>

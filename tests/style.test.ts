@@ -84,3 +84,12 @@ describe('fonts', () => {
     }
   })
 })
+
+describe('component CSS uses tokens only and no transitions/animations', () => {
+  const files = ['src/renderer/components/TitleBar.css', 'src/renderer/features/sets/sets.css']
+  it.each(files)('%s has no raw hex, transition or animation', (rel) => {
+    const css = readFileSync(resolve(root, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+    expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
+    expect(css).not.toMatch(/\b(?:transition|animation)\s*:/)
+  })
+})

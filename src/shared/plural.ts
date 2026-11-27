@@ -8,3 +8,11 @@ export function cardCountLabel(n: number, lang: Lang): string {
   const word = last2 >= 11 && last2 <= 14 ? 'карт' : last === 1 ? 'карта' : last >= 2 && last <= 4 ? 'карты' : 'карт'
   return `${n} ${word}`
 }
+
+export function setCountLabel(n: number, lang: Lang): string {
+  if (lang === 'en') return `${n} ${n === 1 ? 'set' : 'sets'}`
+  const last2 = n % 100
+  const last = n % 10
+  const word = last2 >= 11 && last2 <= 14 ? 'наборов' : last === 1 ? 'набор' : last >= 2 && last <= 4 ? 'набора' : 'наборов'
+  return `${n} ${word}`
+}

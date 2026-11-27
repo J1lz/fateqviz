@@ -13,7 +13,7 @@ function launch(dataDir: string, phase: string) {
   const env: NodeJS.ProcessEnv = { ...process.env, FATEQVIZ_SMOKE: '1', FATEQVIZ_DATA_DIR: dataDir, FATEQVIZ_SMOKE_PHASE: phase }
   delete env.ELECTRON_RUN_AS_NODE
   const r = spawnSync(electronPath, ['.'], { env, encoding: 'utf8', timeout: 100000 })
-  expect(r.status, r.stderr).toBe(0)
+  expect(r.status, r.stderr || r.stdout).toBe(0)
   const line = r.stdout.split(/\r?\n/).find((l) => l.startsWith('SMOKE '))
   expect(line).toBeDefined()
   return JSON.parse(line!.slice(6))
@@ -73,18 +73,57 @@ it('launch 1: window, fonts, network, then create a set, add/edit/delete/move ca
   expect(s.namesOk).toBe(true)
   expect(s.upDisabledFirst).toBe(true)
   expect(s.downDisabledLast).toBe(true)
-  for (const id of ['btn-delete-set', 'set-title-input', 'set-desc-input', 'card-term', 'card-delete', 'add-term', 'add-submit']) expect(s.editorTabs, id).toContain(id)
+  for (const id of ['btn-delete-set', 'set-title-input', 'set-desc-input', 'set-folder-select', 'card-term', 'card-delete', 'add-term', 'add-submit']) expect(s.editorTabs, id).toContain(id)
   expect(s.editStored).toBe(true)
   expect(s.emptyCardError).toBe(true)
   expect(s.emptyCardRestored).toBe(true)
   expect(s.afterDelete).toBe(true)
   expect(s.afterMoves).toBe(true)
   expect(s.tile).toEqual(s.expectedTile)
+  expect(s.folderDialogOpened).toBe(true)
+  expect(s.folderEmptyError).toBe(true)
+  expect(s.folderEmptyErrorIcon).toBe(true)
+  expect(s.newFolderSelected).toBe(true)
+  expect(s.newFolderEmpty).toBe(true)
+  expect(s.createdInFolder).toBe(true)
+  expect(s.folderStaySelected).toBe(true)
+  expect(s.allShowsThree).toEqual(['Folder set', 'Second set', 'Smoke set'])
+  expect(s.movedInDb).toBe(true)
+  expect(s.keptAllFilter).toBe(true)
+  expect(s.pillsAfterMove).toEqual({
+    all: '3',
+    unsorted: '1',
+    folders: [{ name: 'Работа', count: '2', pressed: 'false' }]
+  })
+  expect(s.unsortedTitles).toEqual(['Smoke set'])
+  expect(s.folderTitles).toEqual(['Folder set', 'Second set'])
+  expect(s.renamePrefilled).toBe(true)
+  expect(s.duplicateFolderError).toBe(true)
+  expect(s.renamedHeading).toBe(true)
+  for (const id of ['btn-rename-folder', 'btn-delete-folder', 'btn-new-set', 'pill-all', 'pill-unsorted', 'pill-folder', 'btn-new-folder', 'deck']) {
+    expect(s.folderHomeTabs, id).toContain(id)
+  }
+  expect(s.noHorizOverflow).toBe(true)
 
   // launch 2: new process, same folder
   const b = launch(dataDir, '2')
   const n = b.scenario
   expect(b.crash).toBeUndefined()
+  expect(n.persistedPills).toEqual({
+    all: '3',
+    unsorted: '1',
+    folders: [{ name: 'Работа 2026', count: '2', pressed: 'false' }]
+  })
+  expect(n.persistedFolderHeading).toBe('Работа 2026')
+  expect(n.persistedFolderTitles).toEqual(['Folder set', 'Second set'])
+  expect(n.folderConfirmOpened).toBe(true)
+  expect(n.folderConfirmBody).toBe(n.expectedFolderConfirmBody)
+  expect(n.folderCancelClosed).toBe(true)
+  expect(n.folderStillThere).toBe(true)
+  expect(n.selectedAllAfterFolderDelete).toBe(true)
+  expect(n.foldersLeft).toBe(0)
+  expect(n.allTitlesAfterFolderDelete).toEqual(['Folder set', 'Second set', 'Smoke set'])
+  expect(n.unsortedTitlesAfterFolderDelete).toEqual(['Folder set', 'Second set', 'Smoke set'])
   expect(n.tile).toEqual(n.expectedTile)
   expect(n.homeTabs).toContain('deck')
   expect(n.homeTabs).toContain('btn-new-set')
