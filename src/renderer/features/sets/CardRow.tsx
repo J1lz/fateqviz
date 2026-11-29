@@ -1,4 +1,4 @@
-import { useEffect, useState, type KeyboardEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Card } from '../../../shared/dbTypes'
 import { t } from '../../strings'
 import { cardEdit } from './draft'
@@ -24,20 +24,27 @@ export function CardRow({ card, n, first, last, onSave, onMove, onDelete }: Prop
   const [term, setTerm] = useState(card.term)
   const [definition, setDefinition] = useState(card.definition)
   const [error, setError] = useState<string | null>(null)
+  // Keep latest draft values in a ref so blur cannot read stale state if it fires before React flushes an input update.
+  const draft = useRef({ term: card.term, definition: card.definition })
   // Server values win whenever they change (save, reorder reload).
   useEffect(() => {
+    draft.current = { term: card.term, definition: card.definition }
     setTerm(card.term)
     setDefinition(card.definition)
   }, [card.term, card.definition])
 
-  const commit = () => {
-    const r = cardEdit(card, term, definition)
+  const commit = (field: 'term' | 'definition', value: string) => {
+    const nextTerm = field === 'term' ? value : draft.current.term
+    const nextDef = field === 'definition' ? value : draft.current.definition
+    const r = cardEdit(card, nextTerm, nextDef)
     if (r === 'save') {
       setError(null)
-      onSave(card.id, term, definition)
+      draft.current = { term: nextTerm, definition: nextDef }
+      onSave(card.id, nextTerm, nextDef)
       return
     }
     setError(r === 'empty' ? t.errBothRequired : null)
+    draft.current = { term: card.term, definition: card.definition }
     setTerm(card.term)
     setDefinition(card.definition)
   }
@@ -50,8 +57,30 @@ export function CardRow({ card, n, first, last, onSave, onMove, onDelete }: Prop
     <li className="crow" data-testid="card-row">
       <span className="crow__n" aria-hidden="true">{n}</span>
       <div className="crow__fields">
-        <input data-testid="card-term" aria-label={`${t.term} ${n}`} value={term} maxLength={5000} onChange={(e) => setTerm(e.target.value)} onBlur={commit} onKeyDown={enter} />
-        <input data-testid="card-def" aria-label={`${t.definition} ${n}`} value={definition} maxLength={5000} onChange={(e) => setDefinition(e.target.value)} onBlur={commit} onKeyDown={enter} />
+        <input
+          data-testid="card-term"
+          aria-label={`${t.term} ${n}`}
+          value={term}
+          maxLength={5000}
+          onChange={(e) => {
+            draft.current.term = e.target.value
+            setTerm(e.target.value)
+          }}
+          onBlur={(e) => commit('term', e.currentTarget.value)}
+          onKeyDown={enter}
+        />
+        <input
+          data-testid="card-def"
+          aria-label={`${t.definition} ${n}`}
+          value={definition}
+          maxLength={5000}
+          onChange={(e) => {
+            draft.current.definition = e.target.value
+            setDefinition(e.target.value)
+          }}
+          onBlur={(e) => commit('definition', e.currentTarget.value)}
+          onKeyDown={enter}
+        />
       </div>
       <div className="crow__actions">
         <button type="button" className="icon-btn" data-testid="card-up" aria-label={`${t.moveUp} ${n}`} disabled={first} onClick={() => onMove(card.id, 'up')}>

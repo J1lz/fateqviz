@@ -19,6 +19,24 @@ const contrast = (a: string, b: string) => {
   return (hi + 0.05) / (lo + 0.05)
 }
 
+function extractKeyframeBlocks(css: string): { name: string; body: string }[] {
+  const blocks: { name: string; body: string }[] = []
+  const re = /@keyframes\s+([a-zA-Z0-9_-]+)\s*\{/g
+  let m: RegExpExecArray | null
+  while ((m = re.exec(css)) !== null) {
+    let depth = 1
+    let i = re.lastIndex
+    while (i < css.length && depth > 0) {
+      if (css[i] === '{') depth++
+      else if (css[i] === '}') depth--
+      i++
+    }
+    blocks.push({ name: m[1], body: css.slice(re.lastIndex, i - 1) })
+    re.lastIndex = i
+  }
+  return blocks
+}
+
 describe('strings', () => {
   it('EN and RU have identical keys', () => {
     expect(Object.keys(STRINGS.ru).sort()).toEqual(Object.keys(STRINGS.en).sort())
@@ -85,11 +103,64 @@ describe('fonts', () => {
   })
 })
 
-describe('component CSS uses tokens only and no transitions/animations', () => {
-  const files = ['src/renderer/components/TitleBar.css', 'src/renderer/features/sets/sets.css']
-  it.each(files)('%s has no raw hex, transition or animation', (rel) => {
+describe('CSS tokens and Stage 4a motion guards', () => {
+  const files = [
+    'src/renderer/components/TitleBar.css',
+    'src/renderer/styles/global.css',
+    'src/renderer/styles/motion.css',
+    'src/renderer/features/sets/sets.css',
+    'src/renderer/features/study/flashcards.css'
+  ]
+
+  it.each(files)('%s has no raw hex colors', (rel) => {
     const css = readFileSync(resolve(root, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
     expect(css).not.toMatch(/#[0-9a-fA-F]{3,8}\b/)
-    expect(css).not.toMatch(/\b(?:transition|animation)\s*:/)
+  })
+
+  it.each(files)('%s animates/transitions only transform and opacity using --dur-* tokens', (rel) => {
+    const css = readFileSync(resolve(root, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')
+
+    for (const m of css.matchAll(/\btransition-property\s*:\s*([^;{}]+);/g)) {
+      for (const part of m[1].split(',').map((s) => s.trim())) {
+        expect(['transform', 'opacity', 'none'], `${rel} transition-property: ${part}`).toContain(part)
+      }
+    }
+
+    for (const m of css.matchAll(/\btransition\s*:\s*([^;{}]+);/g)) {
+      const val = m[1].trim()
+      if (val === 'none') continue
+      for (const item of val.split(',').map((s) => s.trim())) {
+        const prop = item.split(/\s+/)[0]
+        expect(['transform', 'opacity'], `${rel} transition prop: ${item}`).toContain(prop)
+        expect(item, `${rel} transition duration token: ${item}`).toMatch(/var\(--dur-/)
+      }
+    }
+
+    for (const m of css.matchAll(/\b(?:transition|animation)(?:-(?:duration|delay))?\s*:\s*([^;{}]+);/g)) {
+      const val = m[1].trim()
+      expect(val, `${rel} hardcoded duration in: ${m[0]}`).not.toMatch(/\b\d+(?:\.\d+)?m?s\b/)
+    }
+
+    for (const m of css.matchAll(/\b(?:animation|animation-duration|transition-duration)\s*:\s*([^;{}]+);/g)) {
+      const val = m[1].trim()
+      if (val === 'none') continue
+      expect(val, `${rel} duration must reference var(--dur-*): ${m[0]}`).toMatch(/var\(--dur-/)
+    }
+
+    for (const kf of extractKeyframeBlocks(css)) {
+      for (const stop of kf.body.matchAll(/\{([^}]*)\}/g)) {
+        for (const decl of stop[1].split(';').map((s) => s.trim()).filter(Boolean)) {
+          const prop = decl.split(':')[0].trim()
+          expect(['transform', 'opacity'], `${rel} @keyframes ${kf.name} prop: ${prop}`).toContain(prop)
+        }
+      }
+    }
+  })
+
+  it('motion.css disables animations under prefers-reduced-motion', () => {
+    const motion = readFileSync(resolve(root, 'src/renderer/styles/motion.css'), 'utf8')
+    const idx = motion.indexOf('@media (prefers-reduced-motion: reduce)')
+    expect(idx).toBeGreaterThanOrEqual(0)
+    expect(motion.slice(idx)).toMatch(/animation\s*:\s*none/)
   })
 })

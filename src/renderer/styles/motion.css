@@ -1,0 +1,180 @@
+/* Stage 4a motion primitives: keyframes and transitions use transform and opacity only.
+   All durations and delays come from --dur-* tokens in tokens.css, no raw hex colors. */
+
+@keyframes page-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-enter {
+  animation: page-enter var(--dur-transition) ease-out backwards;
+}
+
+@keyframes tile-enter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.deck--stagger {
+  animation: tile-enter var(--dur-transition) ease-out calc(var(--stagger-i, 0) * var(--dur-stagger)) backwards;
+}
+
+@keyframes fcard-slide-next {
+  from {
+    opacity: 0;
+    transform: translateX(36px) rotate(1.2deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) rotate(0deg);
+  }
+}
+
+.fcard__motion--next {
+  animation: fcard-slide-next var(--dur-slide) ease-out backwards;
+}
+
+@keyframes fcard-slide-prev {
+  from {
+    opacity: 0;
+    transform: translateX(-36px) rotate(-1.2deg);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) rotate(0deg);
+  }
+}
+
+.fcard__motion--prev {
+  animation: fcard-slide-prev var(--dur-slide) ease-out backwards;
+}
+
+/* Stepped backdrop grain shift strictly on the outer poster backdrop layer, never behind text. */
+@keyframes grain-shift {
+  0% {
+    transform: translate(0, 0);
+  }
+  20% {
+    transform: translate(-3px, 2px);
+  }
+  40% {
+    transform: translate(3px, -2px);
+  }
+  60% {
+    transform: translate(-2px, -3px);
+  }
+  80% {
+    transform: translate(4px, 3px);
+  }
+  100% {
+    transform: translate(0, 0);
+  }
+}
+
+.content:has(> .stage)::before {
+  inset: -12px;
+  animation: grain-shift var(--dur-grain) steps(5, end) infinite;
+}
+
+/* Reusable correct/wrong feedback primitives (ready for Stages 5 and 6).
+   Always paired with an inline SVG check/cross icon on flat paper. */
+@keyframes feedback-stamp {
+  0% {
+    opacity: 0;
+    transform: scale(1.22) rotate(-3deg);
+  }
+  65% {
+    opacity: 1;
+    transform: scale(0.95) rotate(1deg);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) rotate(0deg);
+  }
+}
+
+.feedback-stamp {
+  animation: feedback-stamp var(--dur-correct) var(--ease-flip) backwards;
+}
+
+@keyframes feedback-shake {
+  0% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(5px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(2px);
+  }
+  100% {
+    transform: translateX(0);
+  }
+}
+
+.feedback-shake {
+  animation: feedback-shake var(--dur-wrong) ease-out backwards;
+}
+
+.feedback-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  background: var(--color-paper);
+  border: var(--border-input);
+  border-radius: var(--radius-button);
+  box-shadow: var(--shadow-press);
+  font: 700 14px/1.3 var(--font-body);
+}
+
+.feedback-badge--correct {
+  color: var(--color-success);
+  border-color: var(--color-success);
+}
+
+.feedback-badge--wrong {
+  color: var(--color-error);
+  border-color: var(--color-error);
+}
+
+.feedback-badge__icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .content:has(> .stage)::before,
+  .page-enter,
+  .deck--stagger,
+  .fcard__motion--next,
+  .fcard__motion--prev,
+  .feedback-stamp,
+  .feedback-shake {
+    animation: none;
+  }
+}

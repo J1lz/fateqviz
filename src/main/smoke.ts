@@ -48,9 +48,9 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
   const count = (id: string) => js<number>(`document.querySelectorAll('[data-testid="${id}"]').length`)
   const waitFor = (id: string) => until(() => exists(id), 8000)
   const gone = (id: string) => until(async () => !(await exists(id)), 8000)
-  // Controlled React inputs: native value setter, then a real input event.
+  // Controlled React inputs: native value setter, real input event, then yield a macrotask so React flushes before the next step.
   const setValue = (el: string, v: string) =>
-    js(`(() => { const e = ${el}; const p = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(p, 'value').set.call(e, ${JSON.stringify(v)}); e.dispatchEvent(new Event('input', { bubbles: true })) })()`)
+    js(`new Promise((r) => { const e = ${el}; const p = e.tagName === 'TEXTAREA' ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype; Object.getOwnPropertyDescriptor(p, 'value').set.call(e, ${JSON.stringify(v)}); e.dispatchEvent(new Event('input', { bubbles: true })); setTimeout(r, 0) })`)
   const setSelect = (el: string, v: string) =>
     js(`(() => { const e = ${el}; Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(e, ${JSON.stringify(v)}); e.dispatchEvent(new Event('change', { bubbles: true })) })()`)
   const terms = () => js<string[]>(`[...document.querySelectorAll('[data-testid="card-term"]')].map(e => e.value)`)
@@ -76,6 +76,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
   const cards = (id: number) => js<{ ok: boolean; data: { term: string; definition: string }[] }>(`window.fateqviz.db.listCards(${id})`)
   const homeLoaded = () => until(() => js<boolean>(`${q('home')}?.dataset.loaded === 'true'`))
   const editorLoaded = () => until(() => js<boolean>(`${q('editor')}?.dataset.loaded === 'true'`))
+  const flashcardsLoaded = () => until(() => js<boolean>(`${q('flashcards')}?.dataset.loaded === 'true'`))
   const tile = async () => ({ title: await text('deck-title'), count: await text('deck-count'), tiles: await count('deck') })
   const tileTitles = () => js<string[]>(`[...document.querySelectorAll('[data-testid="deck-title"]')].map(e => e.textContent)`)
   const pillCounts = () =>
@@ -88,7 +89,9 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await p
   }
   const shot = async (dir: string, name: string) => {
-    await wait(250)
+    await wait(80)
+    await js(`Promise.all(document.getAnimations().filter(a => a.effect?.getComputedTiming().iterations !== Infinity).map(a => a.finished.catch(() => {})))`)
+    await wait(120)
     writeFileSync(join(dir, name), (await wc.capturePage()).toPNG())
   }
 
@@ -125,6 +128,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('new-create')
     a.editorOpened = (await waitFor('editor')) && (await editorLoaded())
     a.editorHeading = await js('document.querySelector("h1")?.textContent')
+    a.studyDisabledEmpty = await js<boolean>(`${q('btn-study')}.disabled`)
 
     // 5 cards; Enter in the definition field adds
     for (let i = 0; i < TERMS.length; i++) {
@@ -155,6 +159,14 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
       const id = (await sets()).data[0].id
       return (await cards(id)).data[2]?.term === 'T3 edited'
     })
+    if (!a.editStored) {
+      const id = (await sets()).data[0]?.id
+      a.editStoredDebug = {
+        hasFocus: await js<boolean>('document.hasFocus()'),
+        domTerm: await js<string | null>(`${row(2, 'card-term')}?.value ?? null`),
+        dbTerm: id != null ? (await cards(id)).data[2]?.term ?? null : null
+      }
+    }
     await js(`${row(0, 'card-def')}.focus()`)
     await setValue(row(0, 'card-def'), '')
     await js(`${row(0, 'card-def')}.blur()`)
@@ -168,6 +180,147 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await termsAre(['T1', 'T3 edited', 'T5', 'T4'])
     await js(`${row(0, 'card-down')}.click()`)
     a.afterMoves = await termsAre(['T3 edited', 'T1', 'T5', 'T4'])
+
+    // Stage 4: Flashcards mode (cards in set: ['T3 edited'/'D3', 'T1'/'D1', 'T5'/'D5', 'T4'/'D4'])
+    const readMotion = () =>
+      js<{
+        reducedMatch: boolean
+        durFlip: string
+        durTransition: string
+        durCorrect: string
+        durWrong: string
+        durFast: string
+        durSlide: string
+        durStagger: string
+        rotatorTransition: string
+        cardTransition: string
+      }>(`(() => {
+        const root = getComputedStyle(document.documentElement)
+        const rot = document.querySelector('[data-testid="flashcard-rotator"]')
+        const card = document.querySelector('[data-testid="flashcard"]')
+        return {
+          reducedMatch: window.matchMedia('(prefers-reduced-motion: reduce)').matches,
+          durFlip: root.getPropertyValue('--dur-flip').trim(),
+          durTransition: root.getPropertyValue('--dur-transition').trim(),
+          durCorrect: root.getPropertyValue('--dur-correct').trim(),
+          durWrong: root.getPropertyValue('--dur-wrong').trim(),
+          durFast: root.getPropertyValue('--dur-fast').trim(),
+          durSlide: root.getPropertyValue('--dur-slide').trim(),
+          durStagger: root.getPropertyValue('--dur-stagger').trim(),
+          rotatorTransition: rot ? getComputedStyle(rot).transitionDuration : '',
+          cardTransition: card ? getComputedStyle(card).transitionDuration : ''
+        }
+      })()`)
+
+    a.studyEnabled = await js<boolean>(`!${q('btn-study')}.disabled`)
+    await click('btn-study')
+    a.studyOpened = (await waitFor('flashcards')) && (await flashcardsLoaded())
+    a.motionNormal = await readMotion()
+    a.studyHeading = await text('study-heading')
+    a.expectedStudyHeading = S.studyHeading
+    a.studyProgressInitial = await text('study-progress')
+    a.studyFrontSide = await js<string>(`${q('flashcard')}?.dataset.side ?? ''`)
+    a.studyFrontText = await text('flashcard-text')
+    a.studyFrontBadge = await text('flashcard-side')
+    a.expectedFrontBadge = S.sideFront
+    a.studyNoBackHeaderOnFront = !(await exists('flashcard-back-header'))
+    a.studyPrevDisabledAtStart = await js<boolean>(`${q('btn-prev')}.disabled`)
+    a.studyNextEnabledAtStart = await js<boolean>(`!${q('btn-next')}.disabled`)
+
+    // Flip with Space, verify back answer AND compact front-title header on flat paper
+    await focus('flashcard')
+    await key('Space', ' ')
+    a.studyFlippedWithSpace = await until(async () => (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'back')
+    a.studyBackText = await text('flashcard-text')
+    a.studyBackFrontTitle = await text('flashcard-front-title')
+    a.studyBackBadge = await text('flashcard-side')
+    a.expectedBackBadge = S.sideBack
+
+    // Navigate with Right and Left arrow keys (Electron sendInputEvent keyCodes: 'Right' / 'Left' -> DOM 'ArrowRight' / 'ArrowLeft')
+    await key('Right')
+    a.studyMovedNext = await until(async () => (await text('study-progress')) === '2 / 4')
+    a.studyNextResetFront = (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'front' && (await text('flashcard-text')) === 'T1'
+    a.studyPrevEnabledSecond = await js<boolean>(`!${q('btn-prev')}.disabled`)
+    await key('Left')
+    a.studyMovedPrev = await until(async () => (await text('study-progress')) === '1 / 4')
+    a.studyPrevBackAtFirst = (await text('flashcard-text')) === 'T3 edited' && (await js<boolean>(`${q('btn-prev')}.disabled`))
+
+    // Toggle front side (definition first), verify flip resets to front and definition is shown as prompt
+    await click('flashcard')
+    await until(async () => (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'back')
+    await click('btn-front-side')
+    a.studyDefFirstPressed = await js<boolean>(`${q('btn-front-side')}?.getAttribute('aria-pressed') === 'true'`)
+    a.studyDefFirstFront = (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'front' && (await text('flashcard-text')) === 'D3'
+    await click('flashcard')
+    await until(async () => (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'back')
+    a.studyDefFirstBack = (await text('flashcard-front-title')) === 'D3' && (await text('flashcard-text')) === 'T3 edited'
+    await click('btn-front-side')
+    a.studyTermFirstRestored =
+      (await js<boolean>(`${q('btn-front-side')}?.getAttribute('aria-pressed') === 'false'`)) &&
+      (await text('flashcard-text')) === 'T3 edited'
+
+    // Button focus guard: pressing Enter on a focused button activates only that button and does not flip the card
+    await focus('btn-star')
+    await key('Enter', '\r')
+    a.studyStarredPressed = await until(() => js<boolean>(`${q('btn-star')}?.getAttribute('aria-pressed') === 'true'`))
+    a.studyCardStayedFrontOnButtonKey = (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'front'
+
+    // Shuffle on and off: state stays valid across all 4 cards and restores original order + star when turned off
+    await click('btn-shuffle')
+    a.studyShufflePressed = await js<boolean>(`${q('btn-shuffle')}?.getAttribute('aria-pressed') === 'true'`)
+    const validTerms = ['T3 edited', 'T1', 'T5', 'T4']
+    a.studyShuffledValid =
+      (await text('study-progress')) === '1 / 4' && validTerms.includes((await text('flashcard-text')) ?? '')
+    await click('btn-shuffle')
+    a.studyUnshuffledOrder =
+      (await js<boolean>(`${q('btn-shuffle')}?.getAttribute('aria-pressed') === 'false'`)) &&
+      (await text('study-progress')) === '1 / 4' &&
+      (await text('flashcard-text')) === 'T3 edited' &&
+      (await js<boolean>(`${q('btn-star')}?.getAttribute('aria-pressed') === 'true'`))
+
+    // Stage 4a: emulate prefers-reduced-motion: reduce via CDP, verify 0ms/0s durations and clean Space flip
+    const attachedHere = !wc.debugger.isAttached()
+    if (attachedHere) wc.debugger.attach('1.3')
+    try {
+      await wc.debugger.sendCommand('Emulation.setEmulatedMedia', {
+        features: [{ name: 'prefers-reduced-motion', value: 'reduce' }]
+      })
+      await until(async () => (await readMotion()).reducedMatch)
+      a.motionReduced = await readMotion()
+
+      await focus('flashcard')
+      await key('Space', ' ')
+      a.reducedFlipBack =
+        (await until(async () => (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'back')) &&
+        (await text('flashcard-text')) === 'D3' &&
+        (await text('flashcard-front-title')) === 'T3 edited'
+
+      await key('Space', ' ')
+      a.reducedFlipFront =
+        (await until(async () => (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'front')) &&
+        (await text('flashcard-text')) === 'T3 edited'
+    } finally {
+      await wc.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [] }).catch(() => undefined)
+      if (attachedHere && wc.debugger.isAttached()) wc.debugger.detach()
+    }
+    a.motionRestored = await until(async () => (await readMotion()).durFlip === '450ms')
+
+    // Escape returns to editor; re-opening and clicking study back button also returns cleanly
+    win.setSize(800, 560)
+    await wait(120)
+    a.studyFitsMinSize = await js<boolean>(
+      `['btn-study-back','flashcard','btn-prev','btn-star','btn-next','study-hint'].every(id => { const r = document.querySelector('[data-testid="'+id+'"]')?.getBoundingClientRect(); return !!r && r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth })`
+    )
+    win.setSize(1000, 700)
+    await wait(120)
+
+    await key('Escape')
+    a.studyEscapeReturned = (await waitFor('editor')) && (await editorLoaded())
+    await click('btn-study')
+    await waitFor('flashcards')
+    await flashcardsLoaded()
+    await click('btn-study-back')
+    a.studyBackBtnReturned = (await waitFor('editor')) && (await editorLoaded())
 
     await click('btn-back')
     await homeLoaded()
@@ -316,6 +469,17 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     b.terms = await terms()
     b.defs = await defs()
 
+    // Stage 4 persistence: open Flashcards in launch 2 and verify star on card 0 persisted across restart
+    await click('btn-study')
+    b.studyReopened = (await waitFor('flashcards')) && (await flashcardsLoaded())
+    b.persistedStarPressed = await js<boolean>(`${q('btn-star')}?.getAttribute('aria-pressed') === 'true'`)
+    await key('Right')
+    await until(async () => (await text('study-progress')) === '2 / 4')
+    b.secondCardUnstarred = await js<boolean>(`${q('btn-star')}?.getAttribute('aria-pressed') === 'false'`)
+    await click('btn-study-back')
+    await waitFor('editor')
+    await editorLoaded()
+
     // cancel first: nothing changes, focus returns to the opener
     await focus('btn-delete-set')
     await click('btn-delete-set')
@@ -406,8 +570,54 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('btn-delete-folder')
     await waitFor('dialog')
     await shot(dir, 'stage3-folder-confirm.png')
+    await click('confirm-cancel')
+    await gone('dialog')
+
+    // Stage 4 screenshots: realistic 12-card set showing front and flipped back (with compact front-title header)
+    const studyCards = [
+      {
+        term: 'Закон сохранения импульса',
+        definition: 'Векторная сумма импульсов всех тел замкнутой системы остается постоянной.'
+      },
+      {
+        term: 'Принцип суперпозиции электрических полей в классической электродинамике',
+        definition:
+          'Напряженность результирующего поля системы зарядов равна векторной сумме напряженностей полей, создаваемых каждым зарядом в отдельности.'
+      },
+      ...Array.from({ length: 10 }, (_, i) => ({
+        term: `Билет ${i + 3}: физический термин`,
+        definition: `Краткое определение к билету ${i + 3} для повторения перед экзаменом.`
+      }))
+    ]
+    await js(
+      `window.fateqviz.db.createSet(${JSON.stringify({
+        title: 'Физика: подготовка к зачету',
+        description: 'Основные законы механики и электростатики',
+        cards: studyCards
+      })})`
+    )
+    await reloaded()
+    await homeLoaded()
+    await click('pill-all')
+    await until(async () => (await count('deck')) === 7)
+    await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.startsWith('Физика')).click()`)
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-study')
+    await waitFor('flashcards')
+    await flashcardsLoaded()
+    await click('btn-next')
+    await until(async () => (await text('study-progress')) === '2 / 12')
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage4-flashcard-front.png')
+    await click('btn-star')
+    await until(() => js<boolean>(`${q('btn-star')}?.getAttribute('aria-pressed') === 'true'`))
+    await click('flashcard')
+    await until(async () => (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'back')
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage4-flashcard-back.png')
     void S
-    return { dir, tiles: 6 }
+    return { dir, tiles: 7 }
   }
 
   wc.once('did-finish-load', async () => {
@@ -415,6 +625,10 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     try {
       win.show()
       wc.focus()
+      // Keep document.hasFocus() true via CDP so focus/blur/focusout events fire deterministically
+      // even if Windows blocks foreground activation or another window takes focus during tests.
+      wc.debugger.attach('1.3')
+      await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: true })
       await wait(300)
       const lang = langOf(await js<string>('navigator.language'))
       const S = STRINGS[lang]
@@ -466,6 +680,11 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
       }
     } catch (e) {
       r.crash = String(e)
+    } finally {
+      if (wc.debugger.isAttached()) {
+        await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => undefined)
+        wc.debugger.detach()
+      }
     }
     console.log('SMOKE ' + JSON.stringify(r))
     clearTimeout(timer)

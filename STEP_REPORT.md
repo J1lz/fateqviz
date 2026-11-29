@@ -1,3 +1,118 @@
+# Исправление сбоя smoke-теста `tests/smoke.test.ts:78` (`editStored`)
+
+## Первопричина
+- **Основная причина (потеря или отсутствие OS-фокуса окна в Chromium/Electron на Windows 11)**: в `src/main/smoke.ts` вызывалось `win.show(); wc.focus()` один раз при старте. Если Windows не отдавал фокус новому окну (foreground lock) или другое окно перехватывало фокус во время прогона, `document.hasFocus()` становился `false`. Проверено в отдельном запуске Electron 45: при `document.hasFocus() === false` синтетический ввод `wc.sendInputEvent` (включая `tabs(32)` и `editorTabs`) продолжает работать, а программные `.focus()` и `.blur()` обновляют `document.activeElement`, но **не генерируют события `focus`/`focusin`/`blur`/`focusout`**. Из-за этого React `onBlur` в `CardRow` (первая проверка в `smoke.ts`, зависящая от `blur`) не срабатывал вовсе, что приводило к трем таймаутам подряд (`editStored` 5 с, `emptyCardError` 8 с, `emptyCardRestored` 5 с, итого ~24.9 с вместо ~8.3 с) и падению на `tests/smoke.test.ts:78`.
+- **Дополнительный риск гонки в `CardRow.tsx`**: `commit()` читал замкнутые значения React state (`term`, `definition`) вместо живого значения `e.currentTarget.value` и синхронной ссылки. Если `blur` происходил до коммита обновления состояния после события `input`, `cardEdit` видел устаревшее значение и сбрасывал правку как неизмененную.
+
+## Что изменено
+- `src/main/smoke.ts`:
+  - В `did-finish-load` подключается CDP-отладчик (`wc.debugger.attach('1.3')`) и включается `Emulation.setFocusEmulationEnabled({ enabled: true })`, чтобы `document.hasFocus()` оставался `true` и события `focus`/`blur`/`focusout` срабатывали детерминированно даже при неактивном окне и после `wc.reload()`; в блоке `finally` эмуляция фокуса отключается и отладчик отсоединяется.
+  - Блок проверки `prefers-reduced-motion` (этап 4a) переиспользует уже подключенный отладчик без преждевременного `detach()`.
+  - `setValue()` после `dispatchEvent(new Event('input', { bubbles: true }))` уступает один макротаск (`setTimeout(r, 0)`), чтобы React завершил обработку `input` до следующего шага.
+  - При провале `a.editStored` записывается диагностика `a.editStoredDebug` (`hasFocus`, `domTerm`, `dbTerm`).
+- `src/renderer/features/sets/CardRow.tsx`:
+  - Добавлена ссылка `draft` (`useRef`), синхронизируемая в `onChange` и `useEffect`; `commit(field, value)` использует `e.currentTarget.value` для потерявшего фокус поля и `draft.current` для второго поля, исключая чтение устаревшего state при раннем `blur`.
+- `STEP_REPORT.md`: добавлен текущий отчет.
+- `tests/smoke.test.ts` не менялся: все проверки сохранены в полном объеме.
+
+## Результаты проверок (выполнено)
+- База до правок (`npm test`, вне песочницы): `Test Files 13 passed (13)`, `Tests 149 passed (149)`, `8.36s`.
+- `npm run typecheck`: чисто (0 ошибок).
+- `npm test` 5 прогонов подряд (вне песочницы, т.к. в песочнице Electron выходит с кодом 2147483651):
+  1. `Test Files 13 passed (13)`, `Tests 149 passed (149)`, Vitest `8.30s`, `smoke.test.ts` `8130ms`, всего `9083ms`.
+  2. `Test Files 13 passed (13)`, `Tests 149 passed (149)`, Vitest `8.38s`, `smoke.test.ts` `8198ms`, всего `9114ms`.
+  3. `Test Files 13 passed (13)`, `Tests 149 passed (149)`, Vitest `8.36s`, `smoke.test.ts` `8199ms`, всего `9102ms`.
+  4. `Test Files 13 passed (13)`, `Tests 149 passed (149)`, Vitest `8.37s`, `smoke.test.ts` `8206ms`, всего `9101ms`.
+  5. `Test Files 13 passed (13)`, `Tests 149 passed (149)`, Vitest `8.36s`, `smoke.test.ts` `8192ms`, всего `9103ms`.
+- `npm run smoke:dev`: `smoke:dev OK {"rootChildren":1,"fateqviz":"object","failedLoads":0,"heading":"Мои наборы","tile":{"title":"Smoke set","count":"4 карты","tiles":1}}`.
+- Длинные тире (`\u2014`) в измененных файлах: 0. Остаточных процессов `electron` и `node` проекта нет.
+
+## Выполнено и только прочитано
+- Выполнено: диагностические пробы Electron 45 в `scratch/` (`hidden`, `showInactive`, `Emulation.setFocusEmulationEnabled`, `wc.reload()`, `Emulation.setEmulatedMedia`), `npm run typecheck`, `npm test` (база + 5 прогонов подряд), `npm run smoke:dev`, снимки `%APPDATA%\Fateqviz` до и после, проверка процессов, проверка длинных тире, `git status` и `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/CHECKLIST.md`, `tests/smoke.test.ts`, `src/main/index.ts`, `src/renderer/features/sets/SetEditor.tsx`, `src/renderer/features/sets/draft.ts`, `src/renderer/styles/motion.css`, `scripts/smoke-dev.mjs`, `package.json`, `tests/draft.test.ts`, `tests/feedback.test.tsx`. Зависимости не добавлялись, коммиты не создавались.
+- Не проверено: ручной прогон `npm test` на другой конфигурации системы пользователя при активном переключении окон (эмулировано через `showInactive` + стороннее активное окно в пробе Electron 45).
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `180` файлов, `LIST_SHA256=911BA98B65F4709ED1CBED99E4EE4F6A8E628649C229B338CBBCD02240E8FA03`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- `%APPDATA%\Fateqviz` после: `180` файлов, `LIST_SHA256=911BA98B65F4709ED1CBED99E4EE4F6A8E628649C229B338CBBCD02240E8FA03`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- Полностью идентичны.
+
+---
+
+# Этап 4a: вид карточек и анимации
+
+## Что сделано
+- **Токены и таблица движения (`src/renderer/styles/tokens.css`, `src/renderer/styles/motion.css`, `src/renderer/main.tsx`)**: в `tokens.css` добавлены `--dur-slide: 260ms` и `--dur-stagger: 40ms` с обнулением до `0ms` внутри `@media (prefers-reduced-motion: reduce)`. Создан `motion.css` (подключен в `main.tsx`) только с CSS keyframes и переходами по `transform` и `opacity` с длительностями из `--dur-*`: `page-enter` (`220ms`), `tile-enter` (`220ms`, шаг `40ms`), `fcard-slide-next` / `fcard-slide-prev` (`260ms`), пошаговый сдвиг зерна `grain-shift` (`steps(5, end)`, `2400ms`) строго на внешнем слое `.content:has(> .stage)::before`, а также `feedback-stamp` (`280ms`) и `feedback-shake` (`360ms`). Под `@media (prefers-reduced-motion: reduce)` ключевые анимации отключаются (`animation: none`).
+- **3D-переворот и сдвиг карточек (`src/renderer/features/study/FlashcardsPage.tsx`, `src/renderer/features/study/flashcards.css`)**: реализован 3D-переворот `.fcard__rotator` (`perspective: 1100px`, `transform-style: preserve-3d`, `backface-visibility: hidden`, `rotateY(180deg)`, длительность `var(--dur-flip)` `450ms`, кривая `var(--ease-flip)`). Обе стороны лежат на плоской бумаге `--color-paper` с двойной чернильной рамкой; на обороте сохранена компактная шапка `flashcard-back-header` с `flashcard-front-title`. При смене карточки (`onNext`, `onPrev`), перемешивании и переключении стороны меняется ключ контейнера `.fcard__motion` (анимация сдвига `next`/`prev`, без обратного переворота). Неактивная сторона скрывается через `aria-hidden` и не дублирует `data-testid`. Статичный силуэт стопки `.fcard-backing` сохранен.
+- **Плитки, переходы страниц и hover/press (`src/renderer/features/sets/DeckCard.tsx`, `HomePage.tsx`, `SetEditor.tsx`, `App.tsx`, `sets.css`)**: добавлен плавный переход `transform` (`var(--dur-fast)`) для hover-подъема и нажатия на `DeckCard`, `.btn`, `.pill`, `.icon-btn` и `.fcard` при мгновенном переключении жестких теней. На главной странице первые 8 плиток `DeckCard` получают каскадное появление (`--stagger-i` 0..7). Все три экрана в `App.tsx` имеют `key` и класс `page-enter`.
+- **Повторно используемый компонент обратной связи (`src/renderer/components/FeedbackBadge.tsx`, `src/renderer/strings.ts`)**: добавлен компонент `FeedbackBadge` для этапов 5 и 6 со встроенным SVG-значком галочки (`correct`, `feedback-stamp`) или крестика (`wrong`, `feedback-shake`) на плоской бумаге и ключами `feedbackCorrect` / `feedbackWrong` в EN и RU. Режимы Learn и Test не добавлялись.
+- **Защита стилей и тесты (`tests/style.test.ts`, `tests/feedback.test.tsx`)**: в `tests/style.test.ts` подключен `motion.css`, сохранен запрет raw hex и добавлена проверка, что все `transition` и `@keyframes` анимируют только `transform` и `opacity` и используют только `var(--dur-*)` токены. В `tests/feedback.test.tsx` (3 теста) проверены рендер SVG-иконок и классы для `correct` и `wrong`.
+
+## Как работает smoke для reduced motion
+- В `src/main/smoke.ts` (и `tests/smoke.test.ts`) в `FlashcardsPage` сначала считываются вычисленные стили в обычном режиме: `reducedMatch: false`, `--dur-flip: 450ms`, `--dur-transition: 220ms`, `--dur-correct: 280ms`, `--dur-wrong: 360ms`, `--dur-fast: 120ms`, `--dur-slide: 260ms`, `--dur-stagger: 40ms`, `transitionDuration` на `.fcard__rotator` `0.45s` и на `.fcard` `0.12s`.
+- Далее через CDP (`wc.debugger.attach('1.3')` и `Emulation.setEmulatedMedia` с `prefers-reduced-motion: reduce`) проверяется, что все `--dur-*` токены вычисляются в `0ms`, `transitionDuration` становится `0s`, и переворот по `Space` вперед и назад по-прежнему обновляет `data-side`, `flashcard-text` и `flashcard-front-title`. В блоке `finally` эмуляция сбрасывается, отладчик отключается и проверяется восстановление `450ms`.
+
+## Результаты тестов (выполнено)
+- База до изменений: `Test Files 12 passed (12)`, `Tests 138 passed (138)`.
+- `npm run typecheck`: чисто (0 ошибок).
+- `npm test` три раза подряд (вне песочницы): `Test Files 13 passed (13)`, `Tests 149 passed (149)` на всех трех прогонах (~8.4-8.5 с).
+- `npm run smoke:dev`: `smoke:dev OK` (`failedLoads: 0`, заголовок «Мои наборы», плитка `Smoke set`, `4 карты`).
+- `npm run screenshots`: успешно (`failedLoads: 0`, 7 плиток).
+- Проверка на длинные тире (`\u2014`) во всех измененных и новых файлах: 0 совпадений. Остаточных процессов `electron` и `node` проекта после прогонов нет.
+
+## Скриншоты и визуальная проверка (`docs/design/screens`, 1000x700)
+- `shot()` дожидается завершения конечных анимаций перед снимком, чтобы не ловить промежуточные кадры.
+- Визуально проверены `stage2-home.png`, `stage4-flashcard-front.png`, `stage4-flashcard-back.png` в сравнении с `docs/design/ref-variant-a.jpg`: верстка, контраст, двойные рамки, стопка за карточкой, плоская бумага за текстом и двухстрочный заголовок лицевой стороны на обороте сохранены без регрессий.
+
+## Выполнено и только прочитано
+- Выполнено: `npm run typecheck`, `npm test` (база + 3 прогона подряд), `npm run smoke:dev`, `npm run screenshots` с визуальной проверкой PNG, снимки `%APPDATA%\Fateqviz` до и после, проверка процессов, `git status`, `git diff --stat`, проверка на длинные тире.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/design/README.md`, `docs/design/ref-variant-a.jpg`, `src/renderer/styles/global.css`, `src/renderer/components/TitleBar.css`, `src/renderer/features/sets/Modal.tsx`, `src/renderer/features/study/flashcardsState.ts`, `tests/design.test.ts`, `package.json`, `tsconfig.json`. Зависимости не добавлялись, коммиты не создавались.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до и после: `180` файлов, `LIST_SHA256=911BA98B65F4709ED1CBED99E4EE4F6A8E628649C229B338CBBCD02240E8FA03`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`. Полностью идентичны.
+
+## Что осталось для ручной проверки
+- В `docs/CHECKLIST.md` оставлен неотмеченным пункт визуального сравнения плиток с левой панелью референса стороной к стороне пользователем (`to verify by the user`).
+
+---
+
+# Этап 4: режим карточек (Flashcards)
+
+## Что сделано
+- **Чистая логика перемешивания и состояния сессии (`src/shared/shuffle.ts`, `src/renderer/features/study/flashcardsState.ts`)**: реализовано чистое тасование Фишера-Йейтса `shuffle(items, rng)` без мутации входного массива и с сохранением всех элементов; реализован модуль состояния изучения карточек (исходный порядок, переходы вперед и назад с безопасным ограничением на краях и сбросом на лицевую сторону, переворот карточки, включение и выключение перемешивания с точным возвратом исходного порядка и сохранением отметок избранного, переключение «термин спереди / определение спереди» со сбросом на лицевую сторону, обновление `starred` карточки на месте).
+- **Навигация и вход из редактора (`src/renderer/App.tsx`, `src/renderer/features/sets/SetEditor.tsx`)**: тип `View` расширен состоянием `{ kind: 'flashcards'; id: number }`. В шапке `SetEditor` добавлена основная кнопка «Изучать» (`data-testid="btn-study"`, блокируется при `cards.length === 0`, снимает фокус с активного поля и дожидается завершения очереди записи `queue.current` перед переходом). Возврат из режима изучения возвращает в редактор того же набора с перемонтированием и свежими данными.
+- **Экран изучения в стиле афиши 1930-х (`src/renderer/features/study/FlashcardsPage.tsx`, `src/renderer/features/study/flashcards.css`)**: экран построен внутри рамки-афиши `.stage` с угловыми орнаментами, заголовком `ИЗУЧЕНИЕ` / `STUDY` и счетчиком прогресса `1 / N`. Карточка выполнена на плоской кремовой бумаге `--color-paper` с толстой внешней рамкой `--border-frame`, внутренней тонкой обводкой `--border-input`, жесткой тенью `--shadow-card` и статичным силуэтом стопки позади (при более чем 1 карте, без `transition:` и `animation:`). На лицевой стороне отображаются плашка «Лицевая» / «Front», тип поля и текст вопроса. На обратной стороне вверху карточки выводится компактная шапка на плоской бумаге с текстом лицевой стороны (до 2 строк, цвет `--color-ink-soft`), плашкой «Обратная» / «Back» и тонким разделителем `--border-divider`, а ниже расположен ответ. Добавлены кнопки «Назад», «Далее», «В избранное» (встроенная SVG-звезда с золотой заливкой при `starred === 1` и вызовом `window.fateqviz.db.toggleStar`, встроенный `ErrorNote` при ошибке), переключатели «Перемешать» и «Сначала определение» (`aria-pressed`), подсказка клавиш на плоской бумаге и вежливая живая область `aria-live="polite"`. Клавиатура: `Space` (и `Enter` при фокусе на самой карточке) переворачивает карточку с защитой от двойного срабатывания, когда фокус находится на `<button>`; `ArrowLeft` / `ArrowRight` листают карточки; `Escape` возвращает к набору.
+- **Строки, тесты и контроль стилей (`src/renderer/strings.ts`, `tests/shuffle.test.ts`, `tests/flashcards.test.ts`, `tests/style.test.ts`, `src/main/smoke.ts`, `tests/smoke.test.ts`)**: все новые подписи и `aria-label` добавлены на EN и RU с полным совпадением ключей; `flashcards.css` включен в проверку отсутствия raw hex, `transition:` и `animation:` в `tests/style.test.ts`.
+
+## Как работает smoke
+- **Запуск 1 (`FATEQVIZ_SMOKE_PHASE=1`)**: проверяется блокировка `btn-study` на пустом наборе и доступность после добавления карточек; вход в `FlashcardsPage` на наборе из 4 карточек, проверка заголовка, прогресса `1 / 4` и лицевой стороны; переворот по `Space` и проверка как ответа, так и компактной шапки с текстом лицевой стороны на обороте; навигация стрелками вправо и влево (`Right` / `Left`); переключение режима «Сначала определение» на лицевой и обратной сторонах и возврат к «термин спереди»; проверка защиты фокуса кнопки (`Enter` на сфокусированной `btn-star` включает избранное `aria-pressed="true"` и не переворачивает карточку); включение и выключение перемешивания с проверкой восстановления исходного порядка и отметки избранного; проверка отсутствия выхода элементов за пределы окна при минимальном размере `800x560`; возврат в редактор по `Escape` и по кнопке `btn-study-back`.
+- **Запуск 2 (`FATEQVIZ_SMOKE_PHASE=2`, новый процесс Electron, та же временная `FATEQVIZ_DATA_DIR`)**: повторное открытие режима изучения из редактора и проверка, что `aria-pressed="true"` у первой карточки сохранился после перезапуска, а вторая карточка осталась с `aria-pressed="false"`.
+
+## Результаты тестов (выполнено)
+- База до изменений: `Test Files 10 passed (10)`, `Tests 124 passed (124)` (вне песочницы; внутри песочницы Electron завершается с кодом 2147483651).
+- Новые модульные тесты: `tests/shuffle.test.ts` (6 тестов), `tests/flashcards.test.ts` (7 тестов), `tests/style.test.ts` (+1 проверка для `flashcards.css`, всего 20 тестов), расширен `tests/smoke.test.ts`.
+- `npm run typecheck`: чисто (0 ошибок).
+- `npm test` три раза подряд (вне песочницы): `Test Files 12 passed (12)`, `Tests 138 passed (138)` на каждом из трех прогонов (~8.2 с).
+- `npm run smoke:dev`: `smoke:dev OK` (`failedLoads: 0`, заголовок «Мои наборы», плитка `Smoke set`, 4 карты).
+- Проверки текста и CSS: длинных тире (`\u2014`) во всех созданных и измененных файлах 0, raw hex, `transition:` и `animation:` в `flashcards.css` 0. Остаточных процессов `electron` и `node` проекта после прогонов нет.
+
+## Скриншоты и визуальная проверка (`docs/design/screens`, 1000x700)
+- Сгенерированы `stage4-flashcard-front.png` (карточка `2 / 12` лицевой стороной, обе кнопки навигации активны, неактивная звезда) и `stage4-flashcard-back.png` (та же карточка на обратной стороне с компактной двухстрочной шапкой термина на плоской бумаге над определением и активной золотой звездой избранного), а также обновлены скриншоты редактора `stage2-editor.png`, `stage2-confirm.png`, `stage3-editor-folder.png` с кнопкой «Изучать».
+- По итогам первой визуальной сверки со средней панелью `docs/design/ref-variant-a.jpg` проведен раунд доводки: в `.study__head` добавлен горизонтальный отступ `padding: 4px 32px 0`, чтобы кнопка «К набору» слева и счетчик `2 / 12` справа не подходили вплотную к верхним угловым лентам со звездами; после правки скриншоты перегенерированы и проверены повторно. Весь текст карточек, шапки оборота, плашек, кнопок и подсказки лежит на чистой плоской бумаге `--color-paper` (или `--color-gold` для основных кнопок).
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до и после: `180` файлов, sha256 списка относительных путей `579cfe2228dcaa8bf199218491b284e4c77ccc39da8bd5ce5ccf26bff2317a3c`, sha256 `fateqviz.db` `ba5616b4f4f052462bb73836bcb88d75e235577bcb4ab7e244b07c2be89947b4`. Полностью идентичны. Все запуски Electron выполнялись с временной `FATEQVIZ_DATA_DIR`.
+
+## Выполнено и только прочитано
+- Выполнено: `npm run typecheck`, модульные тесты Vitest, `npm test` (база + 3 полных прогона подряд), `npm run smoke:dev`, `npm run screenshots` (2 прогона с визуальной проверкой PNG), снимки `%APPDATA%\Fateqviz` до и после, проверка процессов `Get-Process electron, node`, `git status`, `git diff --stat`, проверка на длинные тире и raw hex.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/design/README.md`, `docs/design/ref-variant-a.jpg`, `src/renderer/features/sets/HomePage.tsx`, `src/renderer/features/sets/DeckCard.tsx`, `src/renderer/features/sets/Modal.tsx`, `src/renderer/features/sets/draft.ts`, `src/renderer/features/sets/sets.css`, `src/renderer/styles/tokens.css`, `src/renderer/styles/global.css`, `src/shared/dbTypes.ts`, `src/preload/index.ts`, `src/main/index.ts`, `scripts/screenshots.mjs`, `scripts/smoke-dev.mjs`. Схема БД, IPC, токены и `HomePage` не менялись. Коммиты не создавались.
+
+## Ограничения и что не проверено
+- Все анимации и переходы (3D-переворот 450ms, сдвиг карточек, hover/press переходы) оставлены строго на этап 4a по плану.
+- Ручная визуальная оценка скриншотов и ручная проверка перезапуска в `npm run dev` с реальными данными оставлены пользователю в `docs/CHECKLIST.md`.
+
+---
+
 # Визуальный редизайн главной страницы, плиток наборов и винтажного фона
 
 ## Что сделано

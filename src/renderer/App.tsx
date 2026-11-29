@@ -3,8 +3,9 @@ import { TitleBar } from './components/TitleBar'
 import { ALL, filterAfterEditor, type Filter } from './features/sets/folders'
 import { HomePage } from './features/sets/HomePage'
 import { SetEditor } from './features/sets/SetEditor'
+import { FlashcardsPage } from './features/study/FlashcardsPage'
 
-type View = { kind: 'home' } | { kind: 'editor'; id: number }
+type View = { kind: 'home' } | { kind: 'editor'; id: number } | { kind: 'flashcards'; id: number }
 
 export function App() {
   const [view, setView] = useState<View>({ kind: 'home' })
@@ -14,12 +15,19 @@ export function App() {
       <TitleBar />
       <main className="content">
         {view.kind === 'home' ? (
-          <HomePage filter={filter} onFilter={setFilter} onOpen={(id) => setView({ kind: 'editor', id })} />
-        ) : (
-          // Home remounts on return, so the list is always fresh.
-          <SetEditor
-            key={view.id}
+          <HomePage key="home" filter={filter} onFilter={setFilter} onOpen={(id) => setView({ kind: 'editor', id })} />
+        ) : view.kind === 'flashcards' ? (
+          <FlashcardsPage
+            key={`flashcards-${view.id}`}
             setId={view.id}
+            onBack={() => setView({ kind: 'editor', id: view.id })}
+          />
+        ) : (
+          // Home and editor remount on return, so lists and card stars are always fresh.
+          <SetEditor
+            key={`editor-${view.id}`}
+            setId={view.id}
+            onStudy={() => setView({ kind: 'flashcards', id: view.id })}
             onBack={(folderId) => {
               if (folderId !== undefined) setFilter((f) => filterAfterEditor(f, folderId))
               setView({ kind: 'home' })

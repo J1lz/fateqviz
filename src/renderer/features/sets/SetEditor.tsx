@@ -10,7 +10,15 @@ import './sets.css'
 
 const api = () => window.fateqviz.db
 
-export function SetEditor({ setId, onBack }: { setId: number; onBack: (folderId?: number | null) => void }) {
+export function SetEditor({
+  setId,
+  onStudy,
+  onBack
+}: {
+  setId: number
+  onStudy: () => void
+  onBack: (folderId?: number | null) => void
+}) {
   const [set, setSet] = useState<SetWithCount | null>(null)
   const [folders, setFolders] = useState<Folder[]>([])
   const [cards, setCards] = useState<Card[]>([])
@@ -129,6 +137,11 @@ export function SetEditor({ setId, onBack }: { setId: number; onBack: (folderId?
     await queue.current
     onBack(folderRef.current)
   }
+  const study = async () => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    await queue.current
+    onStudy()
+  }
   const remove = async () => {
     await queue.current
     const r = await callApi(api().deleteSet(setId))
@@ -140,11 +153,22 @@ export function SetEditor({ setId, onBack }: { setId: number; onBack: (folderId?
   }
 
   return (
-    <div className="page" data-testid="editor" data-loaded={set !== null}>
+    <div className="page page-enter" data-testid="editor" data-loaded={set !== null}>
       <div className="page__head">
         <button type="button" className="btn" data-testid="btn-back" onClick={back}>← {t.back}</button>
         <h1 className="banner banner--editor" data-testid="editor-title">{set?.title}</h1>
-        <button type="button" className="btn btn--danger" data-testid="btn-delete-set" disabled={!set} onClick={() => setConfirming(true)}>{t.deleteSet}</button>
+        <div className="page__actions">
+          <button
+            type="button"
+            className="btn btn--primary"
+            data-testid="btn-study"
+            disabled={!set || cards.length === 0}
+            onClick={() => void study()}
+          >
+            {t.study}
+          </button>
+          <button type="button" className="btn btn--danger" data-testid="btn-delete-set" disabled={!set} onClick={() => setConfirming(true)}>{t.deleteSet}</button>
+        </div>
       </div>
       {error && <ErrorNote text={error} />}
       {set && (

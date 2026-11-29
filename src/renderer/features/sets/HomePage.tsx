@@ -59,7 +59,7 @@ export function HomePage({
   }
 
   return (
-    <div className="stage" data-testid="home" data-loaded={loaded}>
+    <div className="stage page-enter" data-testid="home" data-loaded={loaded}>
       <StageCorners />
       <div className="stage__body">
         <header className="stage__head">

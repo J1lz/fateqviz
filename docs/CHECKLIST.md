@@ -75,13 +75,23 @@ Tick a box only after running the check.
 - [ ] Manual restart check in `npm run dev` with real data (to verify by the user)
 
 ## Stage 4: Flashcards mode
-- [ ] 
+- [x] Pure Fisher-Yates shuffle (`src/shared/shuffle.ts`) and session state (`src/renderer/features/study/flashcardsState.ts`) with unit tests (tests/shuffle.test.ts, tests/flashcards.test.ts, executed)
+- [x] Editor "Study" button (`btn-study`) disabled when set has 0 cards, flushes pending write queue, opens Flashcards and returns cleanly to the editor (smoke, executed)
+- [x] Framed 1930s study stage with progress `1 / N`, double-outlined cream card, static stacked card silhouette, front badge and back compact front-title header on flat paper (smoke and screenshots, executed)
+- [x] Flip (click, Space, Enter on card), prev/next (buttons and Left/Right arrows), button focus guard, definition-first toggle, shuffle on/off restoring original order, star toggle with `aria-pressed`, and 800x560 fit (smoke launch 1, executed)
+- [x] Star state persists across two Electron launches with a temp FATEQVIZ_DATA_DIR (smoke launch 2, executed)
+- [x] EN and RU string key parity and `flashcards.css` token-only / no-transition / no-animation guard (tests/style.test.ts, executed)
+- [x] typecheck and npm test green three runs in a row; smoke:dev green (executed)
+- [x] Real %APPDATA%\Fateqviz unchanged (count, listing hash, sha256 of the db)
+- [x] Screenshots written to docs/design/screens (stage4-flashcard-front.png, stage4-flashcard-back.png)
+- [ ] Visual check of the screens against the reference (to verify by the user)
+- [ ] Manual restart check in `npm run dev` with real data (to verify by the user)
 
 ## Stage 4a: Card look and animations
-- [ ] Open a set, Space flips the card with the overshoot and the back is readable on flat paper
-- [ ] With Windows animation preference off or prefers-reduced-motion emulated, durations compute to 0ms (smoke test)
-- [ ] Correct and wrong feedback show an icon in both motion modes
-- [ ] Deck tiles in the grid look like the left panel of the reference, compared side by side by the user
+- [x] Open a set, Space flips the card with the overshoot and the back is readable on flat paper (smoke and style tests, executed)
+- [x] With Windows animation preference off or prefers-reduced-motion emulated, durations compute to 0ms (smoke test via CDP Emulation.setEmulatedMedia, executed)
+- [x] Correct and wrong feedback show an icon in both motion modes (`FeedbackBadge`, `tests/feedback.test.tsx`, executed)
+- [ ] Deck tiles in the grid look like the left panel of the reference, compared side by side by the user (to verify by the user)
 
 ## Stage 5: Learn mode
 - [ ] 

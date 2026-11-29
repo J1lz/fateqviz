@@ -1,0 +1,358 @@
+/* Tokens only: no raw colors or hardcoded durations. Transitions animate transform/opacity via --dur-* tokens. */
+.study-stage .study__body {
+  gap: 8px;
+  padding: 10px 18px 12px;
+}
+
+.study__head {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 12px;
+  padding: 4px 32px 0;
+}
+
+.study__head-left {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+}
+
+.study__heading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.study__title {
+  margin: 0;
+  font: 400 clamp(24px, 3.1vw, 36px)/1.1 var(--font-display);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  text-align: center;
+}
+
+.study__head-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.study__progress {
+  font: 400 clamp(20px, 2.5vw, 30px)/1.1 var(--font-display);
+  color: var(--color-ink);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.study__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 0 4px;
+}
+
+.study__set-title {
+  margin: 0;
+  flex: 1;
+  min-width: 160px;
+  font: 700 15px/1.3 var(--font-body);
+  color: var(--color-ink-soft);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.study__toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.study__pill-icon {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+/* Center stage holding the stacked 1930s double-outlined cream card */
+.study__arena {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 18px 14px 6px;
+}
+
+.fcard-stack {
+  position: relative;
+  width: min(620px, 100%);
+  height: min(320px, 100%);
+  min-height: 180px;
+}
+
+/* Static stacked card silhouette behind the active card (no transition or animation) */
+.fcard-backing {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: var(--color-paper);
+  border: var(--border-frame);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  transform: translate(12px, 10px) rotate(1.3deg);
+}
+
+.fcard-backing::before {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border: var(--border-input);
+  border-radius: calc(var(--radius-card) - 6px);
+}
+
+.fcard {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border-radius: var(--radius-card);
+  color: var(--color-ink);
+  cursor: pointer;
+  user-select: none;
+  transition: transform var(--dur-fast) ease-out;
+}
+
+.fcard:hover {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+  transform: translateY(-2px);
+}
+
+.fcard:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.fcard:active {
+  transform: translate(1px, 1px);
+}
+
+.fcard:active .fcard__face {
+  box-shadow: var(--shadow-press);
+}
+
+.fcard__motion {
+  width: 100%;
+  height: 100%;
+  perspective: 1100px;
+}
+
+.fcard__rotator {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  transform-style: preserve-3d;
+  transition: transform var(--dur-flip) var(--ease-flip);
+  transform: rotateY(0deg);
+}
+
+.fcard__rotator--flipped {
+  transform: rotateY(180deg);
+}
+
+.fcard__face {
+  position: absolute;
+  inset: 0;
+  padding: 7px;
+  background: var(--color-paper);
+  border: var(--border-frame);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-card);
+  color: var(--color-ink);
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.fcard__face--front {
+  transform: rotateY(0deg);
+}
+
+.fcard__face--back {
+  transform: rotateY(180deg);
+}
+
+.fcard__rotator--flipped .fcard__face--front,
+.fcard__rotator:not(.fcard__rotator--flipped) .fcard__face--back {
+  pointer-events: none;
+}
+
+.fcard__inner {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  background: var(--color-paper);
+  border: var(--border-input);
+  border-radius: calc(var(--radius-card) - 6px);
+  overflow: hidden;
+}
+
+/* Front top meta row on flat paper */
+.fcard__front-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 16px 0;
+  background: var(--color-paper);
+}
+
+/* Back compact header bar preserving the front prompt on flat paper */
+.fcard__back-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 16px 9px;
+  background: var(--color-paper);
+  border-bottom: var(--border-divider);
+}
+
+.fcard__front-title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font: 700 15px/1.3 var(--font-body);
+  color: var(--color-ink-soft);
+  text-align: left;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+}
+
+.fcard__badge {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 10px;
+  background: var(--color-paper);
+  border: var(--border-divider);
+  border-radius: var(--radius-button);
+  font: 700 12px/1.35 var(--font-body);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-ink-soft);
+}
+
+.fcard__badge--back {
+  border-color: var(--color-ink);
+  color: var(--color-ink);
+}
+
+.fcard__kind {
+  font: 700 13px/1.3 var(--font-body);
+  color: var(--color-ink-soft);
+}
+
+.fcard__body {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow-y: auto;
+  padding: 14px 28px 20px;
+  background: var(--color-paper);
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-ink-soft) var(--color-paper);
+}
+
+.fcard__text {
+  margin: auto;
+  max-width: 100%;
+  font: 700 clamp(22px, 2.8vw, 32px)/1.28 var(--font-body);
+  color: var(--color-ink);
+  text-align: center;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.fcard__text--back {
+  font-size: clamp(20px, 2.4vw, 27px);
+  line-height: 1.34;
+}
+
+.fcard__text--long {
+  font-size: clamp(17px, 2vw, 21px);
+  line-height: 1.4;
+}
+
+/* Bottom navigation and star controls */
+.study__controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+.study__nav-btn {
+  min-width: 132px;
+}
+
+.study__star-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.study__star-btn--active {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+.study__star-icon {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: var(--color-ink);
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.study__star-btn--active .study__star-icon {
+  fill: var(--color-gold);
+}
+
+.study__hint {
+  margin: 0;
+  text-align: center;
+  font: 400 13px/1.3 var(--font-body);
+  color: var(--color-ink-soft);
+  background: var(--color-paper);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

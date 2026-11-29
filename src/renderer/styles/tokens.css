@@ -35,6 +35,8 @@
   --dur-correct: 280ms;
   --dur-wrong: 360ms;
   --dur-transition: 220ms;
+  --dur-slide: 260ms;
+  --dur-stagger: 40ms;
   --dur-boil-tick: 120ms;
   --dur-grain: 2400ms;
 }
@@ -48,6 +50,8 @@
     --dur-correct: 0ms;
     --dur-wrong: 0ms;
     --dur-transition: 0ms;
+    --dur-slide: 0ms;
+    --dur-stagger: 0ms;
     --dur-boil-tick: 0ms;
     --dur-grain: 0ms;
   }

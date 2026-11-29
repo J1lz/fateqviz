@@ -66,6 +66,7 @@ it('launch 1: window, fonts, network, then create a set, add/edit/delete/move ca
   expect(s.emptyTitleErrorIcon).toBe(true)
   expect(s.editorOpened).toBe(true)
   expect(s.editorHeading).toBe('Smoke set')
+  expect(s.studyDisabledEmpty).toBe(true)
   expect(s.afterAdd).toEqual(['T1', 'T2', 'T3', 'T4', 'T5'])
   expect(s.addRefocused).toBe(true)
   expect(s.addCleared).toBe(true)
@@ -73,12 +74,70 @@ it('launch 1: window, fonts, network, then create a set, add/edit/delete/move ca
   expect(s.namesOk).toBe(true)
   expect(s.upDisabledFirst).toBe(true)
   expect(s.downDisabledLast).toBe(true)
-  for (const id of ['btn-delete-set', 'set-title-input', 'set-desc-input', 'set-folder-select', 'card-term', 'card-delete', 'add-term', 'add-submit']) expect(s.editorTabs, id).toContain(id)
+  for (const id of ['btn-study', 'btn-delete-set', 'set-title-input', 'set-desc-input', 'set-folder-select', 'card-term', 'card-delete', 'add-term', 'add-submit']) expect(s.editorTabs, id).toContain(id)
   expect(s.editStored).toBe(true)
   expect(s.emptyCardError).toBe(true)
   expect(s.emptyCardRestored).toBe(true)
   expect(s.afterDelete).toBe(true)
   expect(s.afterMoves).toBe(true)
+  expect(s.studyEnabled).toBe(true)
+  expect(s.studyOpened).toBe(true)
+  expect(s.motionNormal).toEqual({
+    reducedMatch: false,
+    durFlip: '450ms',
+    durTransition: '220ms',
+    durCorrect: '280ms',
+    durWrong: '360ms',
+    durFast: '120ms',
+    durSlide: '260ms',
+    durStagger: '40ms',
+    rotatorTransition: '0.45s',
+    cardTransition: '0.12s'
+  })
+  expect(s.studyHeading).toBe(s.expectedStudyHeading)
+  expect(s.studyProgressInitial).toBe('1 / 4')
+  expect(s.studyFrontSide).toBe('front')
+  expect(s.studyFrontText).toBe('T3 edited')
+  expect(s.studyFrontBadge).toBe(s.expectedFrontBadge)
+  expect(s.studyNoBackHeaderOnFront).toBe(true)
+  expect(s.studyPrevDisabledAtStart).toBe(true)
+  expect(s.studyNextEnabledAtStart).toBe(true)
+  expect(s.studyFlippedWithSpace).toBe(true)
+  expect(s.studyBackText).toBe('D3')
+  expect(s.studyBackFrontTitle).toBe('T3 edited')
+  expect(s.studyBackBadge).toBe(s.expectedBackBadge)
+  expect(s.studyMovedNext).toBe(true)
+  expect(s.studyNextResetFront).toBe(true)
+  expect(s.studyPrevEnabledSecond).toBe(true)
+  expect(s.studyMovedPrev).toBe(true)
+  expect(s.studyPrevBackAtFirst).toBe(true)
+  expect(s.studyDefFirstPressed).toBe(true)
+  expect(s.studyDefFirstFront).toBe(true)
+  expect(s.studyDefFirstBack).toBe(true)
+  expect(s.studyTermFirstRestored).toBe(true)
+  expect(s.studyStarredPressed).toBe(true)
+  expect(s.studyCardStayedFrontOnButtonKey).toBe(true)
+  expect(s.studyShufflePressed).toBe(true)
+  expect(s.studyShuffledValid).toBe(true)
+  expect(s.studyUnshuffledOrder).toBe(true)
+  expect(s.motionReduced).toEqual({
+    reducedMatch: true,
+    durFlip: '0ms',
+    durTransition: '0ms',
+    durCorrect: '0ms',
+    durWrong: '0ms',
+    durFast: '0ms',
+    durSlide: '0ms',
+    durStagger: '0ms',
+    rotatorTransition: '0s',
+    cardTransition: '0s'
+  })
+  expect(s.reducedFlipBack).toBe(true)
+  expect(s.reducedFlipFront).toBe(true)
+  expect(s.motionRestored).toBe(true)
+  expect(s.studyFitsMinSize).toBe(true)
+  expect(s.studyEscapeReturned).toBe(true)
+  expect(s.studyBackBtnReturned).toBe(true)
   expect(s.tile).toEqual(s.expectedTile)
   expect(s.folderDialogOpened).toBe(true)
   expect(s.folderEmptyError).toBe(true)
@@ -130,6 +189,9 @@ it('launch 1: window, fonts, network, then create a set, add/edit/delete/move ca
   expect(n.editorOpened).toBe(true)
   expect(n.terms).toEqual(['T3 edited', 'T1', 'T5', 'T4'])
   expect(n.defs).toEqual(['D3', 'D1', 'D5', 'D4'])
+  expect(n.studyReopened).toBe(true)
+  expect(n.persistedStarPressed).toBe(true)
+  expect(n.secondCardUnstarred).toBe(true)
   expect(n.confirmOpened).toBe(true)
   dialogOk(n.confirmAttrs, n.confirmAttrs.label)
   expect(n.confirmBody).toBe(n.expectedBody)
