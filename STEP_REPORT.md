@@ -1,3 +1,58 @@
+# Этап 7: импорт из текста, CSV и TSV
+
+## Что сделано
+- **Чистый парсер импорта карточек (`src/shared/parseCards.ts`)**:
+  - Поддержаны 4 режима разделителя: `'tab'` (`\t`), `'comma'` (`,`), `'dash'` и `'custom'` (пользовательский непустой разделитель без переносов строки).
+  - `parseCards(input, options)`: удаляет ведущий UTF-8 BOM (`\uFEFF`), нормализует переводы строк `\r\n`/`\r` в `\n`, корректно разбирает поля в двойных кавычках по RFC 4180 (`"a, b","c, d"`, экранированные `""`, многострочные кавычки с сохранением точных 1-based номеров строк), восстанавливается на следующей строке при незакрытой кавычке.
+  - Режим `'dash'` делит строку по пробельно-окруженному дефису `' - '` вне кавычек (сохраняя дефисные слова вроде `well-known` и `e-mail`), а при его отсутствии использует первый неэкранированный `'-'`.
+  - Полностью пустые и пробельные строки пропускаются (`skippedEmpty`) и не помечаются как ошибочные; лишние пустые столбцы после второго игнорируются; все проблемные строки возвращаются с точным 1-based `line`, сырым фрагментом `raw` и типизированной причиной (`missing_separator`, `empty_term`, `empty_definition`, `unclosed_quote`, `extra_columns`, `too_long` свыше `LIMITS.text = 5000`). Пустой `customSeparator` безопасно возвращает `invalidSeparator: true` без зависания.
+  - Добавлены вспомогательные функции `detectSeparator(text, fileName)` и `titleFromFileName(fileName)` (с ограничением длины `LIMITS.title = 200`), а также константы `MAX_IMPORT_CARDS = 1000` и `MAX_IMPORT_FILE_BYTES = 5 MB`.
+- **Модульные тесты (`tests/parseCards.test.ts`, 15 тестов)**: покрыты все 4 режима разделителя, кавычки и запятые внутри текста, экранированные `""`, многострочные поля, UTF-8 BOM, CRLF, пустые строки, все 6 причин ошибок с точными номерами строк, восстановление после незакрытой кавычки, пустой пользовательский разделитель, реалистичный файл на 20 валидных + 2 проблемные + 2 пустые строки, а также `detectSeparator` и `titleFromFileName`.
+- **Навигация и вход с главной (`src/renderer/App.tsx`, `src/renderer/features/sets/HomePage.tsx`)**:
+  - В `App.tsx` добавлен экран `{ kind: 'import'; folderId: number | null }`; возврат без импорта ведет на главную, успешный импорт открывает созданный набор в `SetEditor`.
+  - В `HomePage.tsx` рядом с `btn-new-set` добавлена кнопка «Импорт» / «Import» (`btn-import`), передающая активную папку в экран импорта.
+- **Экран импорта (`src/renderer/features/import/ImportPage.tsx`, `src/renderer/features/import/import.css`, `src/renderer/strings.ts`, `tests/style.test.ts`)**:
+  - Оформлен в 1930s рамке-афише `.stage` с `page-enter`, шапкой (`btn-import-back`, `import-heading` со звездами, живой счетчик `import-count`) и прокручиваемым телом `.stage__scroll`.
+  - Сверху всегда отображается уведомление о правах (`import-rights-notice`) со встроенной SVG-иконкой щита на плоской бумаге `--color-paper` без упоминания сторонних брендов.
+  - На плоской бумаге размещены поля набора (`import-title`, `import-folder`, `import-description`), локальный выбор файла `.txt/.csv/.tsv` (`import-file`, `btn-import-file`, `import-file-name`, лимит 5 МБ, автоопределение разделителя и автоподстановка названия из имени файла), переключатели разделителя (`import-sep-tab`, `import-sep-comma`, `import-sep-dash`, `import-sep-custom`, `import-sep-custom-input`), поле вставки (`import-text`), живой предпросмотр (`import-preview`, `import-valid-count`, `import-bad-count`, список проблемных строк `import-bad-list` / `import-bad-item` с SVG-иконками, список карточек `import-preview-list` / `import-preview-row`), встроенная валидация (`import-error` с SVG-иконкой) и кнопка `btn-import-submit`. Клавиша `Escape` возвращает на главную (кроме фокуса на `<select>`).
+  - Новые строки добавлены в `src/renderer/strings.ts` на EN и RU с паритетом ключей; `import.css` использует только токены `tokens.css` и подключен к проверкам `tests/style.test.ts`. Запросы в сеть не выполняются; схема БД и IPC не менялись.
+
+## Как работает smoke для этапа 7 (`src/main/smoke.ts`, `tests/smoke.test.ts`)
+- Проверена достижимость `btn-import` по `Tab` на пустой главной, главной с выбранной папкой и во втором запуске.
+- В запуске 1: открывается `ImportPage` из выбранной папки (проверяется предвыбор папки и возврат по `Escape`), затем из «Все наборы»; проверяются заголовок, уведомление о правах `import-rights-notice` (SVG-иконка, отсутствие запрещенного бренда), отсутствие горизонтальной прокрутки при `800x560` и ошибка валидации с SVG-иконкой при пустой отправке.
+- В поле вставки с разделителем `comma` проверяется разбор `"Alpha, one","Beta, two"\n"Say ""hi""","Привет, мир"` (ровно 2 валидные карточки с точным текстом и 0 ошибок).
+- Через реальный `<input type="file">` (`DataTransfer` + `File(..., 'imported-20.txt')`) загружается файл с 20 валидными и 2 проблемными строками: проверяются автоподстановка названия `imported-20`, отображение имени файла, автоопределение `tab`, `20` карточек и `2` проблемные строки с SVG-иконками в предпросмотре, создание набора через `btn-import-submit`, открытие `SetEditor` с `20` строками и `20` карточками в SQLite, а также отсутствие новых заблокированных сетевых запросов (`a.blocked` содержит только штатный `https://example.com/probe`).
+- В запуске 2 (новый процесс Electron с той же временной папкой данных) подтверждается сохранение набора `imported-20` (20 карточек, первая и последняя карточки совпадают) после перезапуска, после чего временный набор удаляется и выполняются все существующие проверки этапов 2-6.
+
+## Результаты тестов (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 15 passed (15)`, `Tests 185 passed (185)`, `9.82s`.
+- `npm run typecheck`: чисто (0 ошибок).
+- `npm test` три раза подряд (вне песочницы, т.к. в песочнице Electron выходит с кодом 2147483651):
+  1. `Test Files 16 passed (16)`, `Tests 202 passed (202)`, `10.58s` (`smoke.test.ts` `10384ms`).
+  2. `Test Files 16 passed (16)`, `Tests 202 passed (202)`, `10.79s` (`smoke.test.ts` `10600ms`).
+  3. `Test Files 16 passed (16)`, `Tests 202 passed (202)`, `10.66s` (`smoke.test.ts` `10477ms`).
+- `npm run smoke:dev`: `smoke:dev OK {"rootChildren":1,"fateqviz":"object","failedLoads":0,"heading":"Мои наборы","tile":{"title":"Smoke set","count":"4 карты","tiles":1}}`.
+- `npm run screenshots`: успешно (`failedLoads: 0`, `tiles: 7`).
+- Аудит кода (`src/`, `tests/`): длинных тире (`\u2014`) `0`, упоминаний запрещенного бренда `0`. Остаточных процессов `electron` и `node` проекта нет.
+
+## Скриншоты и визуальная проверка (`docs/design/screens`, 1000x700)
+- Сгенерирован и визуально проверен `stage7-import-preview.png` (CSV с кавычками и запятыми, права, предпросмотр 6 карточек и 2 проблемные строки с иконками), а также перепроверены `stage2-home.png` и `stage3-folders.png` после добавления кнопки «Импорт».
+- После первого осмотра `stage7-import-preview.png` уплотнены отступы карточек, расширена колонка выбора папки (чтобы «Английский язык» не обрезалось), 4 кнопки разделителей уложены в одну строку, а высота текстового поля и списка подогнана так, чтобы и предпросмотр, и основная кнопка «Импортировать» были полностью видны без прокрутки в окне `1000x700`. Все текстовые зоны лежат на плоской бумаге `--color-paper`.
+
+## Выполнено и только прочитано
+- Выполнено: `npm run typecheck`, `npx vitest run tests/parseCards.test.ts`, `npx vitest run tests/style.test.ts tests/parseCards.test.ts tests/identity.test.ts`, `npm test` (база + 3 финальных прогона подряд), `npm run smoke:dev`, `npm run screenshots` (3 прогона с визуальным осмотром PNG), снимки `%APPDATA%\Fateqviz` до и после, проверка процессов, проверка длинных тире и бренда, `git status -s`, `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/CHECKLIST.md`, `STEP_REPORT.md`, `src/shared/dbTypes.ts`, `src/shared/plural.ts`, `src/main/db/validate.ts`, `src/main/index.ts`, `src/renderer/index.html`, `src/renderer/styles/tokens.css`, `src/renderer/styles/global.css`, `src/renderer/features/sets/sets.css`, `src/renderer/features/sets/folders.ts`, `src/renderer/features/sets/Modal.tsx`, `src/renderer/features/sets/draft.ts`, `src/renderer/features/sets/NewSetDialog.tsx`, `src/renderer/features/study/flashcards.css`, `src/renderer/features/study/TestPage.tsx`, `src/renderer/features/study/test.css`, `tests/identity.test.ts`, `scripts/screenshots.mjs`. Зависимости, схема БД и IPC не менялись; коммиты не создавались.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `180` файлов, `LIST_SHA256=911ba98b65f4709ed1cbed99e4ee4f6a8e628649c229b338cbbcd02240e8fa03`, `DB_SHA256=ba5616b4f4f052462bb73836bcb88d75e235577bcb4ab7e244b07c2be89947b4`.
+- `%APPDATA%\Fateqviz` после: `180` файлов, `LIST_SHA256=911ba98b65f4709ed1cbed99e4ee4f6a8e628649c229b338cbbcd02240e8fa03`, `DB_SHA256=ba5616b4f4f052462bb73836bcb88d75e235577bcb4ab7e244b07c2be89947b4`.
+- Полностью идентичны.
+
+## Что осталось для ручной проверки
+- В `docs/CHECKLIST.md` оставлены неотмеченными визуальная проверка `stage7-import-preview.png` пользователем и ручной импорт локального файла `.txt/.csv/.tsv` в `npm run dev` (`to verify by the user`).
+
+---
+
 # Этап 6: режим теста (Test)
 
 ## Что сделано

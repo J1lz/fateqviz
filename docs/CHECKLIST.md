@@ -118,7 +118,16 @@ Tick a box only after running the check.
 - [ ] Manual Test session check in `npm run dev` (to verify by the user)
 
 ## Stage 7: Import (text/CSV/TSV)
-- [ ] 
+- [x] Pure card import parser (`src/shared/parseCards.ts`): `tab`, `comma`, `dash` (hyphenated words preserved), `custom` separators; UTF-8 BOM, CRLF, RFC 4180 quotes, escaped `""`, multiline quoted fields, skipped blank lines, all 6 bad-line reasons with 1-based line numbers, safe empty custom separator guard, `detectSeparator`, `titleFromFileName` (`tests/parseCards.test.ts`, 15 tests, executed)
+- [x] Home page "Import" button (`btn-import`) next to "+ New set", reachable via Tab, passes active folder filter into `ImportPage`; Escape/back returns to Home and successful import opens the created set in `SetEditor` (smoke launch 1, executed)
+- [x] Import UI inside 1930s `.stage` frame with `.stage__scroll`: always-visible rights notice (`import-rights-notice`) with inline SVG icon on flat paper (zero forbidden brand names), title/description/folder fields, `.txt/.csv/.tsv` file picker with 5 MB cap, separator pills + custom input, paste box, live valid/flagged preview with SVG warning icons, inline icon validation errors, and `800x560` fit with zero horizontal overflow (smoke launch 1, executed)
+- [x] End-to-end Import smoke flow: CSV quoted commas and escaped `""` in paste box -> 2 valid / 0 bad; realistic 20-valid + 2-bad `.txt` via real `DataTransfer` file input -> title auto-prefilled `imported-20`, auto-detected `tab`, 20 valid / 2 flagged bad lines with SVG icons, created set opens in `SetEditor` with 20 cards in SQLite, persists across restart into launch 2, zero blocked network requests (smoke launch 1 and 2, executed)
+- [x] EN and RU string key parity and `import.css` token-only / transform-opacity motion guard (`tests/style.test.ts`, executed)
+- [x] typecheck and npm test green three runs in a row; smoke:dev green (executed)
+- [x] Real %APPDATA%\Fateqviz unchanged (count, listing hash, sha256 of the db)
+- [x] Screenshot written to docs/design/screens (`stage7-import-preview.png`) and checked for no regression on `stage2-home.png` / `stage3-folders.png`
+- [ ] Visual check of the Stage 7 screenshot (`stage7-import-preview.png`) (to verify by the user)
+- [ ] Manual import of a real local .txt/.csv/.tsv file in `npm run dev` (to verify by the user)
 
 ## Stage 8: Export and backup
 - [ ] 

@@ -79,6 +79,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
   const flashcardsLoaded = () => until(() => js<boolean>(`${q('flashcards')}?.dataset.loaded === 'true'`))
   const learnLoaded = () => until(() => js<boolean>(`${q('learn')}?.dataset.loaded === 'true'`))
   const testLoaded = () => until(() => js<boolean>(`${q('test')}?.dataset.loaded === 'true'`))
+  const importLoaded = () => until(() => js<boolean>(`${q('import')}?.dataset.loaded === 'true'`))
   const tile = async () => ({ title: await text('deck-title'), count: await text('deck-count'), tiles: await count('deck') })
   const tileTitles = () => js<string[]>(`[...document.querySelectorAll('[data-testid="deck-title"]')].map(e => e.textContent)`)
   const pillCounts = () =>
@@ -105,7 +106,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await homeLoaded()
     a.emptyShown = await exists('empty')
     await js('document.activeElement?.blur()')
-    a.homeTabs = await tabs(10)
+    a.homeTabs = await tabs(11)
 
     // dialog: role, aria, focus in, trap, Escape, focus back to the opener
     await focus('btn-new-set')
@@ -633,14 +634,120 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('pill-folder')
     await until(async () => (await count('deck')) === 2)
     await js('document.activeElement?.blur()')
-    a.folderHomeTabs = await tabs(12)
+    a.folderHomeTabs = await tabs(13)
     a.noHorizOverflow = await js('document.documentElement.scrollWidth <= window.innerWidth')
+
+    // Stage 7: Import screen from folder (checks folder preselect + Escape back), then from All sets
+    await click('btn-import')
+    a.importOpenedFromFolder = (await waitFor('import')) && (await importLoaded())
+    const renamedFolderId = (await folders()).data[0].id
+    a.importFolderPrefilled = await js<boolean>(`${q('import-folder')}.value === ${JSON.stringify(String(renamedFolderId))}`)
+    await key('Escape')
+    a.importEscapeReturned = (await waitFor('home')) && (await homeLoaded())
+
+    await click('pill-all')
+    await until(async () => (await count('deck')) === 3)
+    await click('btn-import')
+    a.importOpened = (await waitFor('import')) && (await importLoaded())
+    a.importHeading = await text('import-heading')
+    a.expectedImportHeading = S.importHeading
+    const forbiddenBrand = 'quiz' + 'let'
+    const rightsText = (await text('import-rights-notice')) ?? ''
+    a.importRightsNoticeOk =
+      rightsText.trim().length > 20 &&
+      !rightsText.toLowerCase().includes(forbiddenBrand) &&
+      (await js<boolean>(`!!${q('import-rights-notice')}?.querySelector('svg')`))
+
+    win.setSize(800, 560)
+    await wait(120)
+    a.importNoHorizOverflowMin = await js<boolean>(
+      `document.documentElement.scrollWidth <= window.innerWidth && (${q('import')}?.scrollWidth ?? 0) <= window.innerWidth`
+    )
+    win.setSize(1000, 700)
+    await wait(120)
+
+    // Validation error with icon when submitting empty import
+    await click('btn-import-submit')
+    a.importEmptyError = (await waitFor('import-error')) && (await text('import-error')) === S.errTitleEmpty
+    a.importEmptyErrorIcon = await js<boolean>(`!!${q('import-error')}?.querySelector('svg')`)
+
+    // Quoted CSV commas and escaped quotes in paste box
+    await click('import-sep-comma')
+    await setValue(q('import-text'), '"Alpha, one","Beta, two"\n"Say ""hi""","Привет, мир"')
+    await until(async () => (await count('import-preview-row')) === 2)
+    a.importCsvRows = await js<{ term: string | null; def: string | null }[]>(
+      `[...document.querySelectorAll('[data-testid="import-preview-row"]')].map(r => ({ term: r.querySelector('[data-testid="import-preview-term"]')?.textContent ?? null, def: r.querySelector('[data-testid="import-preview-def"]')?.textContent ?? null }))`
+    )
+    a.importCsvCounts = await js<{ valid: string | null; bad: string | null }>(
+      `({ valid: ${q('import-valid-count')}?.getAttribute('data-count') ?? null, bad: ${q('import-bad-count')}?.getAttribute('data-count') ?? null })`
+    )
+
+    // Load a realistic 20-valid + 2-bad sample .txt through the real file input
+    const sampleLines: string[] = []
+    for (let i = 1; i <= 10; i++) sampleLines.push(`Import Term ${i}\tImport Def ${i}`)
+    sampleLines.push('')
+    sampleLines.push('Broken line without tab')
+    for (let i = 11; i <= 20; i++) sampleLines.push(`Import Term ${i}\tImport Def ${i}`)
+    sampleLines.push('Missing definition\t   ')
+    const sampleContent = sampleLines.join('\n')
+
+    await js(`(() => {
+      const inp = ${q('import-file')}
+      const dt = new DataTransfer()
+      dt.items.add(new File([${JSON.stringify(sampleContent)}], 'imported-20.txt', { type: 'text/plain' }))
+      inp.files = dt.files
+      inp.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    a.importTitlePrefilled = await until(async () => (await js<string>(`${q('import-title')}.value`)) === 'imported-20')
+    a.importFileName = await text('import-file-name')
+    a.importAutoDetectedTab = await js<boolean>(`${q('import-sep-tab')}?.getAttribute('aria-pressed') === 'true'`)
+    await until(async () => (await count('import-preview-row')) === 20)
+    a.importFileCounts = await js<{ valid: string | null; bad: string | null; rows: number; badItems: number; badIcons: boolean }>(
+      `({
+        valid: ${q('import-valid-count')}?.getAttribute('data-count') ?? null,
+        bad: ${q('import-bad-count')}?.getAttribute('data-count') ?? null,
+        rows: document.querySelectorAll('[data-testid="import-preview-row"]').length,
+        badItems: document.querySelectorAll('[data-testid="import-bad-item"]').length,
+        badIcons: [...document.querySelectorAll('[data-testid="import-bad-item"]')].every(el => !!el.querySelector('svg'))
+      })`
+    )
+
+    await click('btn-import-submit')
+    a.importCreatedEditor = (await waitFor('editor')) && (await editorLoaded())
+    a.importEditorHeading = await js<string | null>('document.querySelector("h1")?.textContent ?? null')
+    a.importEditorCardRows = await count('card-row')
+    const importedRow = (await sets()).data.find((x) => x.title === 'imported-20')
+    a.importDbCardCount = importedRow ? (await cards(importedRow.id)).data.length : 0
+
+    await click('btn-back')
+    await homeLoaded()
+    await until(async () => (await count('deck')) === 4)
     return a
   }
 
   async function scenarioB(S: (typeof STRINGS)['en'], lang: 'en' | 'ru') {
     const b: Record<string, unknown> = {}
     await homeLoaded()
+    await until(async () => (await count('deck')) === 4)
+
+    // Stage 7 persistence: verify imported 20-card set survived restart, then delete it before stage 2/3 checks
+    const impSet = (await sets()).data.find((s) => s.title === 'imported-20')
+    const impCards = impSet ? (await cards(impSet.id)).data : []
+    b.importedPersisted =
+      !!impSet &&
+      impSet.card_count === 20 &&
+      (await tileTitles()).includes('imported-20') &&
+      impCards.length === 20 &&
+      impCards[0]?.term === 'Import Term 1' &&
+      impCards[0]?.definition === 'Import Def 1' &&
+      impCards[19]?.term === 'Import Term 20' &&
+      impCards[19]?.definition === 'Import Def 20'
+    if (impSet) {
+      await js(`window.fateqviz.db.deleteSet(${impSet.id})`)
+      await reloaded()
+      await homeLoaded()
+    }
+
     await until(async () => (await count('deck')) === 3)
     b.persistedPills = await pillCounts()
     await click('pill-folder')
@@ -681,7 +788,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     b.tile = await tile()
     b.expectedTile = { title: SET_TITLE, count: cardCountLabel(4, lang), tiles: 1 }
     await js('document.activeElement?.blur()')
-    b.homeTabs = await tabs(10)
+    b.homeTabs = await tabs(11)
     await click('deck')
     b.editorOpened = (await waitFor('editor')) && (await editorLoaded())
     b.terms = await terms()
@@ -973,6 +1080,34 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     })()`)
     await js('document.activeElement?.blur()')
     await shot(dir, 'stage6-test-results.png')
+
+    // Stage 7 screenshot: Import screen with CSV sample, quoted commas, rights notice, preview rows, and flagged bad lines
+    await click('btn-test-done')
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-back')
+    await homeLoaded()
+    await click('btn-import')
+    await waitFor('import')
+    await importLoaded()
+    await setValue(q('import-title'), 'Английская лексика (CSV)')
+    await setValue(q('import-description'), 'Подготовка к контрольной работе')
+    await setSelect(q('import-folder'), String(f1))
+    await click('import-sep-comma')
+    const importShotSample = [
+      '"take off, depart","взлетать, отправляться"',
+      '"look up","искать в словаре"',
+      '"Say ""hello""","Сказать «привет»"',
+      'Строка без разделителя',
+      'carry on,продолжать начатое',
+      '"break down, fail","сломаться, выйти из строя"',
+      'только термин,',
+      'give up,сдаваться'
+    ].join('\n')
+    await setValue(q('import-text'), importShotSample)
+    await until(async () => (await count('import-preview-row')) === 6 && (await count('import-bad-item')) === 2)
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage7-import-preview.png')
     void S
     return { dir, tiles: 7 }
   }

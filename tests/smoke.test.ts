@@ -54,6 +54,7 @@ it('launch 1: window, fonts, network, then create a set, add/edit/delete/move ca
   // scenario A
   const s = a.scenario
   expect(s.emptyShown).toBe(true)
+  expect(s.homeTabs).toContain('btn-import')
   expect(s.homeTabs).toContain('btn-new-set')
   expect(s.homeTabs).toContain('btn-empty-new')
   expect(s.dialogOpened).toBe(true)
@@ -197,15 +198,38 @@ it('launch 1: window, fonts, network, then create a set, add/edit/delete/move ca
   expect(s.renamePrefilled).toBe(true)
   expect(s.duplicateFolderError).toBe(true)
   expect(s.renamedHeading).toBe(true)
-  for (const id of ['btn-rename-folder', 'btn-delete-folder', 'btn-new-set', 'pill-all', 'pill-unsorted', 'pill-folder', 'btn-new-folder', 'deck']) {
+  for (const id of ['btn-rename-folder', 'btn-delete-folder', 'btn-import', 'btn-new-set', 'pill-all', 'pill-unsorted', 'pill-folder', 'btn-new-folder', 'deck']) {
     expect(s.folderHomeTabs, id).toContain(id)
   }
   expect(s.noHorizOverflow).toBe(true)
+  expect(s.importOpenedFromFolder).toBe(true)
+  expect(s.importFolderPrefilled).toBe(true)
+  expect(s.importEscapeReturned).toBe(true)
+  expect(s.importOpened).toBe(true)
+  expect(s.importHeading).toBe(s.expectedImportHeading)
+  expect(s.importRightsNoticeOk).toBe(true)
+  expect(s.importNoHorizOverflowMin).toBe(true)
+  expect(s.importEmptyError).toBe(true)
+  expect(s.importEmptyErrorIcon).toBe(true)
+  expect(s.importCsvRows).toEqual([
+    { term: 'Alpha, one', def: 'Beta, two' },
+    { term: 'Say "hi"', def: 'Привет, мир' }
+  ])
+  expect(s.importCsvCounts).toEqual({ valid: '2', bad: '0' })
+  expect(s.importTitlePrefilled).toBe(true)
+  expect(s.importFileName).toBe('imported-20.txt')
+  expect(s.importAutoDetectedTab).toBe(true)
+  expect(s.importFileCounts).toEqual({ valid: '20', bad: '2', rows: 20, badItems: 2, badIcons: true })
+  expect(s.importCreatedEditor).toBe(true)
+  expect(s.importEditorHeading).toBe('imported-20')
+  expect(s.importEditorCardRows).toBe(20)
+  expect(s.importDbCardCount).toBe(20)
 
   // launch 2: new process, same folder
   const b = launch(dataDir, '2')
   const n = b.scenario
   expect(b.crash).toBeUndefined()
+  expect(n.importedPersisted).toBe(true)
   expect(n.persistedPills).toEqual({
     all: '3',
     unsorted: '1',
@@ -223,6 +247,7 @@ it('launch 1: window, fonts, network, then create a set, add/edit/delete/move ca
   expect(n.unsortedTitlesAfterFolderDelete).toEqual(['Folder set', 'Second set', 'Smoke set'])
   expect(n.tile).toEqual(n.expectedTile)
   expect(n.homeTabs).toContain('deck')
+  expect(n.homeTabs).toContain('btn-import')
   expect(n.homeTabs).toContain('btn-new-set')
   expect(n.editorOpened).toBe(true)
   expect(n.terms).toEqual(['T3 edited', 'T1', 'T5', 'T4'])

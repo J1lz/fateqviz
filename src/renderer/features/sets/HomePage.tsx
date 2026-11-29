@@ -14,11 +14,13 @@ import './sets.css'
 export function HomePage({
   filter,
   onFilter,
-  onOpen
+  onOpen,
+  onImport
 }: {
   filter: Filter
   onFilter: (f: Filter) => void
   onOpen: (id: number) => void
+  onImport: (folderId: number | null) => void
 }) {
   const [sets, setSets] = useState<SetWithCount[] | null>(null)
   const [folders, setFolders] = useState<Folder[] | null>(null)
@@ -79,6 +81,14 @@ export function HomePage({
                 </button>
               </>
             )}
+            <button
+              type="button"
+              className="btn"
+              data-testid="btn-import"
+              onClick={() => onImport(selectedFolder ? selectedFolder.id : null)}
+            >
+              {t.importBtn}
+            </button>
             <button type="button" className="btn btn--primary" data-testid="btn-new-set" onClick={() => setCreating(true)}>
               + {t.newSet}
             </button>

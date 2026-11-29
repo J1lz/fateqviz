@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { TitleBar } from './components/TitleBar'
+import { ImportPage } from './features/import/ImportPage'
 import { ALL, filterAfterEditor, type Filter } from './features/sets/folders'
 import { HomePage } from './features/sets/HomePage'
 import { SetEditor } from './features/sets/SetEditor'
@@ -9,6 +10,7 @@ import { TestPage } from './features/study/TestPage'
 
 type View =
   | { kind: 'home' }
+  | { kind: 'import'; folderId: number | null }
   | { kind: 'editor'; id: number }
   | { kind: 'flashcards'; id: number }
   | { kind: 'learn'; id: number }
@@ -22,7 +24,20 @@ export function App() {
       <TitleBar />
       <main className="content">
         {view.kind === 'home' ? (
-          <HomePage key="home" filter={filter} onFilter={setFilter} onOpen={(id) => setView({ kind: 'editor', id })} />
+          <HomePage
+            key="home"
+            filter={filter}
+            onFilter={setFilter}
+            onOpen={(id) => setView({ kind: 'editor', id })}
+            onImport={(folderId) => setView({ kind: 'import', folderId })}
+          />
+        ) : view.kind === 'import' ? (
+          <ImportPage
+            key="import"
+            initialFolderId={view.folderId}
+            onBack={() => setView({ kind: 'home' })}
+            onImported={(id) => setView({ kind: 'editor', id })}
+          />
         ) : view.kind === 'flashcards' ? (
           <FlashcardsPage
             key={`flashcards-${view.id}`}
