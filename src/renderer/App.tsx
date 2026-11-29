@@ -5,12 +5,14 @@ import { HomePage } from './features/sets/HomePage'
 import { SetEditor } from './features/sets/SetEditor'
 import { FlashcardsPage } from './features/study/FlashcardsPage'
 import { LearnPage } from './features/study/LearnPage'
+import { TestPage } from './features/study/TestPage'
 
 type View =
   | { kind: 'home' }
   | { kind: 'editor'; id: number }
   | { kind: 'flashcards'; id: number }
   | { kind: 'learn'; id: number }
+  | { kind: 'test'; id: number }
 
 export function App() {
   const [view, setView] = useState<View>({ kind: 'home' })
@@ -33,6 +35,12 @@ export function App() {
             setId={view.id}
             onBack={() => setView({ kind: 'editor', id: view.id })}
           />
+        ) : view.kind === 'test' ? (
+          <TestPage
+            key={`test-${view.id}`}
+            setId={view.id}
+            onBack={() => setView({ kind: 'editor', id: view.id })}
+          />
         ) : (
           // Home and editor remount on return, so lists and card stars are always fresh.
           <SetEditor
@@ -40,6 +48,7 @@ export function App() {
             setId={view.id}
             onStudy={() => setView({ kind: 'flashcards', id: view.id })}
             onLearn={() => setView({ kind: 'learn', id: view.id })}
+            onTest={() => setView({ kind: 'test', id: view.id })}
             onBack={(folderId) => {
               if (folderId !== undefined) setFilter((f) => filterAfterEditor(f, folderId))
               setView({ kind: 'home' })

@@ -14,11 +14,13 @@ export function SetEditor({
   setId,
   onStudy,
   onLearn,
+  onTest,
   onBack
 }: {
   setId: number
   onStudy: () => void
   onLearn: () => void
+  onTest: () => void
   onBack: (folderId?: number | null) => void
 }) {
   const [set, setSet] = useState<SetWithCount | null>(null)
@@ -149,6 +151,11 @@ export function SetEditor({
     await queue.current
     onLearn()
   }
+  const test = async () => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    await queue.current
+    onTest()
+  }
   const remove = async () => {
     await queue.current
     const r = await callApi(api().deleteSet(setId))
@@ -182,6 +189,15 @@ export function SetEditor({
             onClick={() => void learn()}
           >
             {t.learn}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            data-testid="btn-test"
+            disabled={!set || cards.length === 0}
+            onClick={() => void test()}
+          >
+            {t.test}
           </button>
           <button type="button" className="btn btn--danger" data-testid="btn-delete-set" disabled={!set} onClick={() => setConfirming(true)}>{t.deleteSet}</button>
         </div>

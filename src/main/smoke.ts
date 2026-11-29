@@ -78,6 +78,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
   const editorLoaded = () => until(() => js<boolean>(`${q('editor')}?.dataset.loaded === 'true'`))
   const flashcardsLoaded = () => until(() => js<boolean>(`${q('flashcards')}?.dataset.loaded === 'true'`))
   const learnLoaded = () => until(() => js<boolean>(`${q('learn')}?.dataset.loaded === 'true'`))
+  const testLoaded = () => until(() => js<boolean>(`${q('test')}?.dataset.loaded === 'true'`))
   const tile = async () => ({ title: await text('deck-title'), count: await text('deck-count'), tiles: await count('deck') })
   const tileTitles = () => js<string[]>(`[...document.querySelectorAll('[data-testid="deck-title"]')].map(e => e.textContent)`)
   const pillCounts = () =>
@@ -131,6 +132,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.editorHeading = await js('document.querySelector("h1")?.textContent')
     a.studyDisabledEmpty = await js<boolean>(`${q('btn-study')}.disabled`)
     a.learnDisabledEmpty = await js<boolean>(`${q('btn-learn')}.disabled`)
+    a.testDisabledEmpty = await js<boolean>(`${q('btn-test')}.disabled`)
 
     // 5 cards; Enter in the definition field adds
     for (let i = 0; i < TERMS.length; i++) {
@@ -151,7 +153,12 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.upDisabledFirst = await js(`${row(0, 'card-up')}.disabled`)
     a.downDisabledLast = await js(`${row(TERMS.length - 1, 'card-down')}.disabled`)
     await focus('btn-back')
-    a.editorTabs = await tabs(35)
+    a.editorTabs = await tabs(36)
+    win.setSize(800, 560)
+    await wait(120)
+    a.editorNoHorizOverflowMin = await js<boolean>('document.documentElement.scrollWidth <= window.innerWidth')
+    win.setSize(1000, 700)
+    await wait(120)
 
     // edit row 3 (blur saves); an empty definition is rejected and restored
     await js(`${row(2, 'card-term')}.focus()`)
@@ -417,6 +424,121 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
 
     await click('btn-learn-done')
     a.learnReturnedToEditor = (await waitFor('editor')) && (await editorLoaded())
+
+    // Stage 6: Test mode (4 cards: ['T3 edited'/'D3', 'T1'/'D1', 'T5'/'D5', 'T4'/'D4'])
+    a.testEnabled = await js<boolean>(`!${q('btn-test')}.disabled`)
+    await click('btn-test')
+    a.testOpened = (await waitFor('test')) && (await testLoaded())
+    a.testHeading = await text('test-heading')
+    a.expectedTestHeading = S.testHeading
+
+    // Uncheck all 4 question types -> inline validation error with icon
+    for (const id of ['test-type-mcq', 'test-type-truefalse', 'test-type-written', 'test-type-matching']) {
+      await click(id)
+    }
+    await click('btn-test-start')
+    a.testConfigError = (await waitFor('test-config-error')) && (await text('test-config-error')) === S.testConfigErrTypes
+    a.testConfigErrorIcon = await js<boolean>(`!!${q('test-config-error')}?.querySelector('svg')`)
+
+    // Re-enable mcq, truefalse, written with count = 4 and start
+    for (const id of ['test-type-mcq', 'test-type-truefalse', 'test-type-written']) {
+      await click(id)
+    }
+    await setValue(q('test-count'), '4')
+    await click('btn-test-start')
+    a.testQuestionsShown = await waitFor('test-questions')
+
+    win.setSize(800, 560)
+    await wait(120)
+    a.testNoHorizOverflowMin = await js<boolean>(
+      `document.documentElement.scrollWidth <= window.innerWidth && (${q('test')}?.scrollWidth ?? 0) <= window.innerWidth`
+    )
+    win.setSize(1000, 700)
+    await wait(120)
+
+    // Answer questions: 1 intentional wrong MCQ, rest right (written with mixed case + extra spaces)
+    const testMissed = await js<{ prompt: string; expected: string }>(`(() => {
+      const defByTerm = ${JSON.stringify(defByTerm)}
+      const cards = [...document.querySelectorAll('[data-testid="test-question"]')]
+      let missed = { prompt: '', expected: '' }
+      let madeWrong = false
+      for (const card of cards) {
+        const type = card.getAttribute('data-question-type')
+        const prompt = card.querySelector('[data-testid="test-prompt"]')?.textContent ?? ''
+        const expected = defByTerm[prompt] ?? ''
+        if (type === 'mcq') {
+          const opts = [...card.querySelectorAll('[data-testid="test-mcq-option"]')]
+          if (!madeWrong) {
+            const wrongOpt = opts.find(b => b.getAttribute('data-choice') !== expected)
+            wrongOpt?.click()
+            missed = { prompt, expected }
+            madeWrong = true
+          } else {
+            const rightOpt = opts.find(b => b.getAttribute('data-choice') === expected)
+            rightOpt?.click()
+          }
+        } else if (type === 'truefalse') {
+          const shown = card.querySelector('.test-tf-shown__text')?.textContent ?? ''
+          const want = shown === expected ? 'test-tf-true' : 'test-tf-false'
+          card.querySelector('[data-testid="' + want + '"]')?.click()
+        } else if (type === 'written') {
+          const inp = card.querySelector('[data-testid="test-written-input"]')
+          if (inp) {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(inp, '  ' + expected.toLowerCase() + '  ')
+            inp.dispatchEvent(new Event('input', { bubbles: true }))
+          }
+        }
+      }
+      return missed
+    })()`)
+    await wait(50)
+    await click('btn-test-submit')
+    a.testResultsShown = await waitFor('test-results')
+    a.testScore = await text('test-score')
+    a.testPercent = await text('test-percent')
+    a.testWrongCount = await count('test-wrong-item')
+    const wrongReviewText = (await text('test-wrong-review')) ?? ''
+    a.testWrongListsMissed =
+      testMissed.prompt.length > 0 &&
+      wrongReviewText.includes(testMissed.prompt) &&
+      wrongReviewText.includes(testMissed.expected)
+    a.testAnswerIcons = await js<{ correct: boolean; wrong: boolean }>(
+      `({ correct: !!document.querySelector('[data-answer-state="correct"] svg'), wrong: !!document.querySelector('[data-answer-state="wrong"] svg') })`
+    )
+
+    // Matching-only test via btn-test-new
+    await click('btn-test-new')
+    await waitFor('test-config')
+    await js(`(() => {
+      const want = { 'test-type-mcq': false, 'test-type-truefalse': false, 'test-type-written': false, 'test-type-matching': true }
+      for (const [id, checked] of Object.entries(want)) {
+        const el = document.querySelector('[data-testid="' + id + '"]')
+        if (el && el.checked !== checked) el.click()
+      }
+    })()`)
+    await setValue(q('test-count'), '4')
+    await click('btn-test-start')
+    await waitFor('test-questions')
+    await js(`(() => {
+      const defByTerm = ${JSON.stringify(defByTerm)}
+      for (const row of document.querySelectorAll('[data-testid="test-match-row"]')) {
+        const term = row.querySelector('[data-testid="test-match-term"]')?.textContent ?? ''
+        const sel = row.querySelector('[data-testid="test-match-select"]')
+        const expected = defByTerm[term] ?? ''
+        if (sel) {
+          Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, expected)
+          sel.dispatchEvent(new Event('change', { bubbles: true }))
+        }
+      }
+    })()`)
+    await wait(50)
+    await click('btn-test-submit')
+    await waitFor('test-results')
+    a.testMatchScore = await text('test-score')
+    a.testMatchPercent = await text('test-percent')
+
+    await click('btn-test-done')
+    a.testReturnedToEditor = (await waitFor('editor')) && (await editorLoaded())
 
     await click('btn-back')
     await homeLoaded()
@@ -781,6 +903,76 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await waitFor('learn-finish')
     await js('document.activeElement?.blur()')
     await shot(dir, 'stage5-learn-finish.png')
+
+    // Stage 6 screenshots: Test config, active 10-question test, and graded results on the 12-card Physics set
+    await click('btn-learn-done')
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-back')
+    await homeLoaded()
+    await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.startsWith('Физика')).click()`)
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-test')
+    await waitFor('test')
+    await testLoaded()
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage6-test-config.png')
+
+    await click('btn-test-start')
+    await waitFor('test-questions')
+    // Fill all 10 items on the Physics set: make the first MCQ wrong so green check and red cross bars appear side by side
+    await js(`(() => {
+      const map = ${JSON.stringify(Object.fromEntries(physicsMap))}
+      const cards = [...document.querySelectorAll('[data-testid="test-question"]')]
+      let wrongMcqDone = false
+      for (const card of cards) {
+        const type = card.getAttribute('data-question-type')
+        const prompt = card.querySelector('[data-testid="test-prompt"]')?.textContent ?? ''
+        const expected = map[prompt] ?? ''
+        if (type === 'mcq') {
+          const opts = [...card.querySelectorAll('[data-testid="test-mcq-option"]')]
+          if (!wrongMcqDone) {
+            opts.find(b => b.getAttribute('data-choice') !== expected)?.click()
+            wrongMcqDone = true
+          } else {
+            opts.find(b => b.getAttribute('data-choice') === expected)?.click()
+          }
+        } else if (type === 'truefalse') {
+          const shown = card.querySelector('.test-tf-shown__text')?.textContent ?? ''
+          const want = shown === expected ? 'test-tf-true' : 'test-tf-false'
+          card.querySelector('[data-testid="' + want + '"]')?.click()
+        } else if (type === 'written') {
+          const inp = card.querySelector('[data-testid="test-written-input"]')
+          if (inp) {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(inp, expected)
+            inp.dispatchEvent(new Event('input', { bubbles: true }))
+          }
+        } else if (type === 'matching') {
+          for (const row of card.querySelectorAll('[data-testid="test-match-row"]')) {
+            const term = row.querySelector('[data-testid="test-match-term"]')?.textContent ?? ''
+            const sel = row.querySelector('[data-testid="test-match-select"]')
+            if (sel) {
+              Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set.call(sel, map[term] ?? '')
+              sel.dispatchEvent(new Event('change', { bubbles: true }))
+            }
+          }
+        }
+      }
+    })()`)
+    await wait(50)
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage6-test-active.png')
+
+    await click('btn-test-submit')
+    await waitFor('test-results')
+    await js(`(() => {
+      const sc = document.querySelector('.test__scroll')
+      const q1 = document.querySelector('[data-testid="test-question"]')
+      if (sc && q1) sc.scrollTop = Math.max(0, q1.offsetTop - 165)
+    })()`)
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage6-test-results.png')
     void S
     return { dir, tiles: 7 }
   }

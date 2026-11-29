@@ -1,3 +1,58 @@
+# Этап 6: режим теста (Test)
+
+## Что сделано
+- **Чистая логика генерации и проверки тестов (`src/shared/testgen.ts`)**:
+  - Поддержаны все 4 типа вопросов из `docs/PLAN.md`: `'mcq' | 'truefalse' | 'written' | 'matching'`, а также вспомогательная проверка `hasEnabledTypes`.
+  - `generateTest(cards, config, rng)`: для пустого набора возвращает `{ items: [], totalItems: 0 }`; ограничивает число вопросов диапазоном `[1, cards.length]`; отбирает уникальные карточки через `shuffle` без мутации входных массивов; распределяет карточки по выбранным типам (`mcq` через `buildChoices`, `truefalse` с сбалансированным истинным/ложным определением, `written`, `matching` блоками по 2-5 пар с перемешанными уникальными вариантами, где каждая пара считается 1 оцениваемым пунктом, так что `totalItems` всегда равен целевому количеству вопросов).
+  - Обработка граничных случаев дистракторов: при менее чем 2 уникальных определениях `mcq`, `truefalse` и `matching` мягко переходят в `written`; при 1 карточке на `matching` выполняется переход к другому включенному типу или `written`; на 2-3 карточках `mcq` формирует 2-3 уникальных варианта без дублей.
+  - `gradeTest(test, answers, labels)`: проверяет `mcq` и `matching` через `normalizeAnswer`, `truefalse` по `'true' | 'false'`, `written` через `isTypedAnswerCorrect`; пропущенные ответы засчитываются как неверные; возвращает `{ score, total, percent, items, wrongItems }`, где для `truefalse` в `expectedLabel` включены одновременно «Верно/Неверно» (`True/False`) и фактическое определение карточки.
+- **Модульные тесты (`tests/testgen.test.ts`, 8 тестов)**: проверены генерация теста из 10 пунктов на наборе из 12 карточек (уникальность карточек, все 4 типа, отсутствие мутации входа), ограничение `count` и пустой набор, уникальность дистракторов в `mcq` (включая наборы на 1, 2, 3 карточки и дублирующиеся определения), согласованность `truefalse`, генерация и поштучная проверка `matching` (включая переход при 1 карточке), а также точный подсчет `score`, `total`, `percent`, нормализация письменного ввода, неверные/пустые ответы и содержимое `wrongItems`.
+- **Навигация и редактор (`src/renderer/App.tsx`, `src/renderer/features/sets/SetEditor.tsx`, `src/renderer/features/sets/sets.css`)**:
+  - В `App.tsx` добавлен экран `{ kind: 'test'; id: number }` с возвратом в редактор того же набора.
+  - В `SetEditor.tsx` рядом с `btn-learn` добавлена кнопка «Тест» / «Test» (`btn-test`, заблокирована при пустом наборе, снимает фокус и ждет завершения `queue.current` перед переходом).
+  - В `sets.css` для `.banner--editor` задано `flex: 1 1 240px`, чтобы заголовок набора в шапке редактора не сжимался при 4 кнопках действий и не ломал слова, сохраняя отсутствие горизонтальной прокрутки на `800x560`.
+- **Интерфейс режима теста (`src/renderer/features/study/TestPage.tsx`, `src/renderer/features/study/test.css`, `src/renderer/strings.ts`, `tests/style.test.ts`)**:
+  - Экран оформлен в рамке-афише `.stage` с классом `page-enter`, шапкой (`btn-test-back`, `test-heading` со звездами, индикатором статуса/результата `test-status`) и внутренней прокруткой `.stage__scroll`.
+  - Панель настройки (`test-config`): ввод количества вопросов (`test-count`, по умолчанию `Math.min(10, cards.length)`), переключатели 4 типов (`test-type-mcq`, `test-type-truefalse`, `test-type-written`, `test-type-matching`), встроенная валидация с иконкой (`test-config-error`) и кнопка старта (`btn-test-start`).
+  - Полосы ответов для `mcq` и `truefalse` выполнены по мотивам правой панели дизайн-референса: плоская бумага `--color-paper` с толстой чернильной рамкой, акцентный контур при выборе; после отправки (`btn-test-submit`) верный вариант получает левую вкладку `--color-success` со встроенной SVG-галочкой и текст на плоской бумаге, ошибочно выбранный вариант получает левую вкладку `--color-error` со встроенным SVG-крестиком и текст на плоской бумаге. Письменные ответы и строки сопоставления также показывают SVG-иконки (`FeedbackBadge` / иконки строк) и правильный ответ на плоской бумаге при ошибке.
+  - Сводка результатов (`test-results`) сверху прокручиваемой области: `test-score`, `test-percent`, `FeedbackBadge`, блок разбора ошибок (`test-wrong-review` / `test-wrong-item`) и кнопки `btn-test-new` и `btn-test-done`. Клавиша `Escape` возвращает в редактор (кроме фокуса на нативном `<select>`).
+  - Все строки добавлены в `src/renderer/strings.ts` на EN и RU с паритетом ключей; `test.css` использует только токены `tokens.css` и подключен к охранным проверкам `tests/style.test.ts`.
+
+## Как работает smoke для этапа 6 (`src/main/smoke.ts`, `tests/smoke.test.ts`)
+- В запуске 1 при пустом наборе проверяется блокировка `btn-test`; в `editorTabs` проверяется достижимость `btn-test` по `Tab`; проверяется отсутствие горизонтального переполнения редактора на минимальном окне `800x560`.
+- После открытия `TestPage` на наборе из 4 карточек (`Smoke set`): снимаются все 4 типа вопросов и проверяется появление `test-config-error` с SVG-иконкой; затем включаются `mcq`, `truefalse`, `written` с `count = 4`, запускается тест и проверяется отсутствие горизонтального переполнения на `800x560`.
+- Вопросы заполняются так, чтобы 1 MCQ был намеренно неверным, а остальные 3 верными (письменный ответ вводится в смешанном регистре с лишними пробелами); после `btn-test-submit` проверяются `test-results`, точный счет `3 / 4`, `75%`, наличие пропущенного вопроса и правильного ответа в `test-wrong-review`, а также SVG-иконки в `[data-answer-state="correct"]` и `[data-answer-state="wrong"]`.
+- Далее по `btn-test-new` настраивается тест только из `matching` (`count = 4`), заполняются `<select>`-списки, после отправки проверяется `4 / 4` (`100%`), затем выполняется возврат в редактор по `btn-test-done`.
+
+## Результаты тестов (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 14 passed (14)`, `Tests 175 passed (175)`, `9.10s`.
+- `npm run typecheck`: чисто (0 ошибок).
+- `npm test` три раза подряд (вне песочницы, т.к. в песочнице Electron выходит с кодом 2147483651):
+  1. `Test Files 15 passed (15)`, `Tests 185 passed (185)`, `9.89s` (`smoke.test.ts` `9718ms`).
+  2. `Test Files 15 passed (15)`, `Tests 185 passed (185)`, `9.89s` (`smoke.test.ts` `9717ms`).
+  3. `Test Files 15 passed (15)`, `Tests 185 passed (185)`, `9.84s` (`smoke.test.ts` `9653ms`).
+- `npm run smoke:dev`: `smoke:dev OK {"rootChildren":1,"fateqviz":"object","failedLoads":0,"heading":"Мои наборы","tile":{"title":"Smoke set","count":"4 карты","tiles":1}}`.
+- `npm run screenshots`: успешно (`failedLoads: 0`, 7 плиток).
+- Проверка длинных тире (`\u2014`) во всех новых и измененных файлах кода и тестов: `0`. Остаточных процессов `electron` и `node` проекта нет.
+
+## Скриншоты и визуальная проверка (`docs/design/screens`, 1000x700)
+- Сгенерированы и визуально проверены `stage6-test-config.png`, `stage6-test-active.png`, `stage6-test-results.png` на наборе из 12 карточек («Физика: подготовка к зачету», тест на 10 вопросов), а также обновленный `stage2-editor.png` с 4 кнопками действий.
+- По итогам первого осмотра улучшены: перенос шапки редактора (`.banner--editor`), отступ заголовка `legend` в настройке теста, компактность карточки результатов и кадрирование `stage6-test-results.png`, чтобы в кадре были видны и разбор/счет (`9 / 10`), и полосы ответов с зеленой галочкой и красным крестиком. Все текстовые зоны лежат на чистой плоской бумаге `--color-paper`.
+
+## Выполнено и только прочитано
+- Выполнено: `npm run typecheck`, `npx vitest run tests/testgen.test.ts`, `npm test` (база + предварительный прогон + 3 финальных прогона подряд), `npm run smoke:dev`, `npm run screenshots` (3 прогона с визуальной проверкой PNG), снимки `%APPDATA%\Fateqviz` до и после, проверка процессов, проверка длинных тире, `git status -s`, `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/design/README.md`, `docs/design/ref-variant-a.jpg`, `docs/CHECKLIST.md`, `src/shared/shuffle.ts`, `src/shared/learn.ts`, `src/shared/dbTypes.ts`, `src/renderer/components/FeedbackBadge.tsx`, `src/renderer/features/study/LearnPage.tsx`, `src/renderer/features/study/learn.css`, `src/renderer/styles/tokens.css`, `src/renderer/styles/global.css`, `scripts/screenshots.mjs`. Зависимости, схема БД и IPC не менялись; коммиты не создавались.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `180` файлов, `LIST_SHA256=911BA98B65F4709ED1CBED99E4EE4F6A8E628649C229B338CBBCD02240E8FA03`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- `%APPDATA%\Fateqviz` после: `180` файлов, `LIST_SHA256=911BA98B65F4709ED1CBED99E4EE4F6A8E628649C229B338CBBCD02240E8FA03`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- Полностью идентичны.
+
+## Что осталось для ручной проверки
+- В `docs/CHECKLIST.md` оставлены неотмеченными визуальная проверка скриншотов этапа 6 пользователем и ручное прохождение режима теста в `npm run dev` (`to verify by the user`).
+
+---
+
 # Этап 5: режим заучивания (Learn)
 
 ## Что сделано

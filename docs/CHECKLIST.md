@@ -106,7 +106,16 @@ Tick a box only after running the check.
 - [ ] Manual Learn session check in `npm run dev` (to verify by the user)
 
 ## Stage 6: Test mode
-- [ ] 
+- [x] Pure Test generation and grading logic (`src/shared/testgen.ts`): all 4 question types (`mcq`, `truefalse`, `written`, `matching`), unique card selection, count clamping, distractor edge-case fallbacks, and per-item grading with wrong-answer details (`tests/testgen.test.ts`, 8 tests, executed)
+- [x] Editor "Test" button (`btn-test`) disabled on empty sets, enabled when cards exist, reachable via Tab, flushes write queue before opening TestPage, fits `800x560` without horizontal overflow, and returns cleanly to the editor (smoke launch 1, executed)
+- [x] Test UI inside 1930s `.stage` frame with `.stage__scroll`: config panel (`test-config`) with count input, 4 type toggles, and inline icon validation error; right-panel answer bars with green check and red cross SVG tabs on flat paper; written and matching controls with graded feedback; results summary (`test-score`, `test-percent`, `test-wrong-review`) and `btn-test-new` / `btn-test-done` actions (smoke launch 1, executed)
+- [x] End-to-end Test smoke flow on 4-card set: config validation error with icon when 0 types selected, 4-question mixed test (`mcq`, `truefalse`, `written` with mixed case/spaces) yielding `3 / 4` (`75%`) with missed item in `test-wrong-review` and check/cross SVG icons, plus `matching`-only test yielding `4 / 4` (`100%`), fitting `800x560` without horizontal overflow (smoke launch 1, executed)
+- [x] EN and RU string key parity and `test.css` token-only / transform-opacity motion guard (`tests/style.test.ts`, executed)
+- [x] typecheck and npm test green three runs in a row; smoke:dev green (executed)
+- [x] Real %APPDATA%\Fateqviz unchanged (count, listing hash, sha256 of the db)
+- [x] Screenshots written to docs/design/screens (stage6-test-config.png, stage6-test-active.png, stage6-test-results.png)
+- [ ] Visual check of the Stage 6 screenshots against the right panel of docs/design/ref-variant-a.jpg (to verify by the user)
+- [ ] Manual Test session check in `npm run dev` (to verify by the user)
 
 ## Stage 7: Import (text/CSV/TSV)
 - [ ] 
