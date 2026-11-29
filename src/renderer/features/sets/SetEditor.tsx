@@ -6,6 +6,7 @@ import { CardRow } from './CardRow'
 import { ConfirmDialog } from './ConfirmDialog'
 import { callApi, checkTitle, mapError } from './draft'
 import { ErrorNote } from './Modal'
+import { ExportDialog } from '../import/ExportDialog'
 import './sets.css'
 
 const api = () => window.fateqviz.db
@@ -34,6 +35,7 @@ export function SetEditor({
   const [newDef, setNewDef] = useState('')
   const [addError, setAddError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
+  const [exporting, setExporting] = useState(false)
   const termRef = useRef<HTMLInputElement>(null)
   const folderRef = useRef<number | null | undefined>(undefined)
 
@@ -156,6 +158,11 @@ export function SetEditor({
     await queue.current
     onTest()
   }
+  const openExport = async () => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    await queue.current
+    setExporting(true)
+  }
   const remove = async () => {
     await queue.current
     const r = await callApi(api().deleteSet(setId))
@@ -198,6 +205,15 @@ export function SetEditor({
             onClick={() => void test()}
           >
             {t.test}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            data-testid="btn-export-set"
+            disabled={!set || cards.length === 0}
+            onClick={() => void openExport()}
+          >
+            {t.exportBtn}
           </button>
           <button type="button" className="btn btn--danger" data-testid="btn-delete-set" disabled={!set} onClick={() => setConfirming(true)}>{t.deleteSet}</button>
         </div>
@@ -247,6 +263,9 @@ export function SetEditor({
             {addError && <ErrorNote text={addError} testid="add-error" />}
           </form>
         </>
+      )}
+      {exporting && set && (
+        <ExportDialog set={set} cardCount={cards.length} onClose={() => setExporting(false)} />
       )}
       {confirming && set && (
         <ConfirmDialog

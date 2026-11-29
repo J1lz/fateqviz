@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs'
+import { copyFileSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { spawnSync } from 'node:child_process'
@@ -8,9 +8,15 @@ import { APP_NAME } from '../src/shared/appName'
 
 // Needs a prior `electron-vite build` (npm test does it). Real Electron, real window.
 // Always with FATEQVIZ_DATA_DIR in a temp folder: the real %APPDATA% folder is never touched.
-function launch(dataDir: string, phase: string) {
+function launch(dataDir: string, phase: string, extraEnv: Record<string, string> = {}) {
   const electronPath = createRequire(import.meta.url)('electron') as unknown as string
-  const env: NodeJS.ProcessEnv = { ...process.env, FATEQVIZ_SMOKE: '1', FATEQVIZ_DATA_DIR: dataDir, FATEQVIZ_SMOKE_PHASE: phase }
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    ...extraEnv,
+    FATEQVIZ_SMOKE: '1',
+    FATEQVIZ_DATA_DIR: dataDir,
+    FATEQVIZ_SMOKE_PHASE: phase
+  }
   delete env.ELECTRON_RUN_AS_NODE
   const r = spawnSync(electronPath, ['.'], { env, encoding: 'utf8', timeout: 100000 })
   expect(r.status, r.stderr || r.stdout).toBe(0)
@@ -25,8 +31,10 @@ const dialogOk = (d: { role: string; modal: string; label: string }, title: stri
   expect(d.label).toBe(title)
 }
 
-it('launch 1: window, fonts, network, then create a set, add/edit/delete/move cards; launch 2: persistence and delete', () => {
+it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 2: persistence/delete; launch 3: clean restore', () => {
   const dataDir = mkdtempSync(join(tmpdir(), 'fateqviz-smoke-'))
+  const dataDir3 = mkdtempSync(join(tmpdir(), 'fateqviz-smoke-restore-'))
+  try {
   const a = launch(dataDir, '1')
 
   // window and shell: app name in the window title and title bar, localized home heading
@@ -54,6 +62,7 @@ it('launch 1: window, fonts, network, then create a set, add/edit/delete/move ca
   // scenario A
   const s = a.scenario
   expect(s.emptyShown).toBe(true)
+  expect(s.homeTabs).toContain('btn-backup')
   expect(s.homeTabs).toContain('btn-import')
   expect(s.homeTabs).toContain('btn-new-set')
   expect(s.homeTabs).toContain('btn-empty-new')
@@ -70,6 +79,7 @@ it('launch 1: window, fonts, network, then create a set, add/edit/delete/move ca
   expect(s.studyDisabledEmpty).toBe(true)
   expect(s.learnDisabledEmpty).toBe(true)
   expect(s.testDisabledEmpty).toBe(true)
+  expect(s.exportDisabledEmpty).toBe(true)
   expect(s.afterAdd).toEqual(['T1', 'T2', 'T3', 'T4', 'T5'])
   expect(s.addRefocused).toBe(true)
   expect(s.addCleared).toBe(true)
@@ -77,7 +87,7 @@ it('launch 1: window, fonts, network, then create a set, add/edit/delete/move ca
   expect(s.namesOk).toBe(true)
   expect(s.upDisabledFirst).toBe(true)
   expect(s.downDisabledLast).toBe(true)
-  for (const id of ['btn-study', 'btn-learn', 'btn-test', 'btn-delete-set', 'set-title-input', 'set-desc-input', 'set-folder-select', 'card-term', 'card-delete', 'add-term', 'add-submit']) expect(s.editorTabs, id).toContain(id)
+  for (const id of ['btn-study', 'btn-learn', 'btn-test', 'btn-export-set', 'btn-delete-set', 'set-title-input', 'set-desc-input', 'set-folder-select', 'card-term', 'card-delete', 'add-term', 'add-submit']) expect(s.editorTabs, id).toContain(id)
   expect(s.editorNoHorizOverflowMin).toBe(true)
   expect(s.editStored).toBe(true)
   expect(s.emptyCardError).toBe(true)
@@ -177,6 +187,16 @@ it('launch 1: window, fonts, network, then create a set, add/edit/delete/move ca
   expect(s.testMatchScore).toBe('4 / 4')
   expect(s.testMatchPercent).toBe('100%')
   expect(s.testReturnedToEditor).toBe(true)
+  expect(s.exportEnabled).toBe(true)
+  expect(s.exportDialogOpened).toBe(true)
+  expect(s.exportDialogNoOverflowMin).toBe(true)
+  expect(s.exportCsvSuccess).toBe(true)
+  expect(s.exportCsvIcon).toBe(true)
+  expect(s.exportCsvExists).toBe(true)
+  expect(s.exportJsonSuccess).toBe(true)
+  expect(s.exportJsonIcon).toBe(true)
+  expect(s.exportJsonExists).toBe(true)
+  expect(s.exportDialogClosed).toBe(true)
   expect(s.tile).toEqual(s.expectedTile)
   expect(s.folderDialogOpened).toBe(true)
   expect(s.folderEmptyError).toBe(true)
@@ -198,7 +218,7 @@ it('launch 1: window, fonts, network, then create a set, add/edit/delete/move ca
   expect(s.renamePrefilled).toBe(true)
   expect(s.duplicateFolderError).toBe(true)
   expect(s.renamedHeading).toBe(true)
-  for (const id of ['btn-rename-folder', 'btn-delete-folder', 'btn-import', 'btn-new-set', 'pill-all', 'pill-unsorted', 'pill-folder', 'btn-new-folder', 'deck']) {
+  for (const id of ['btn-rename-folder', 'btn-delete-folder', 'btn-backup', 'btn-import', 'btn-new-set', 'pill-all', 'pill-unsorted', 'pill-folder', 'btn-new-folder', 'deck']) {
     expect(s.folderHomeTabs, id).toContain(id)
   }
   expect(s.noHorizOverflow).toBe(true)
@@ -224,6 +244,32 @@ it('launch 1: window, fonts, network, then create a set, add/edit/delete/move ca
   expect(s.importEditorHeading).toBe('imported-20')
   expect(s.importEditorCardRows).toBe(20)
   expect(s.importDbCardCount).toBe(20)
+  expect(s.reimportCsvCommaAuto).toBe(true)
+  expect(s.reimportCsvCards).toEqual([
+    { term: 'T3 edited', definition: 'D3' },
+    { term: 'T1', definition: 'D1' },
+    { term: 'T5', definition: 'D5' },
+    { term: 'T4', definition: 'D4' }
+  ])
+  expect(s.reimportJsonBadge).toBe(true)
+  expect(s.reimportJsonTitlePrefilled).toBe('Smoke set')
+  expect(s.reimportJsonDescPrefilled).toBe('for the smoke test')
+  expect(s.reimportJsonStarCount).toBe(1)
+  expect(s.reimportJsonCards).toEqual([
+    { term: 'T3 edited', definition: 'D3', starred: 1 },
+    { term: 'T1', definition: 'D1', starred: 0 },
+    { term: 'T5', definition: 'D5', starred: 0 },
+    { term: 'T4', definition: 'D4', starred: 0 }
+  ])
+  expect(s.backupDialogOpened).toBe(true)
+  expect(s.backupDialogNoOverflowMin).toBe(true)
+  expect(s.backupCreateSuccess).toBe(true)
+  expect(s.backupCreateIcon).toBe(true)
+  expect(s.backupZipExists).toBe(true)
+  expect(s.backupDialogClosed).toBe(true)
+
+  // Copy backup created in launch 1 into a brand-new clean temp folder for launch 3
+  copyFileSync(join(dataDir, 'smoke-export', 'smoke-backup.zip'), join(dataDir3, 'restore-input.zip'))
 
   // launch 2: new process, same folder
   const b = launch(dataDir, '2')
@@ -247,6 +293,7 @@ it('launch 1: window, fonts, network, then create a set, add/edit/delete/move ca
   expect(n.unsortedTitlesAfterFolderDelete).toEqual(['Folder set', 'Second set', 'Smoke set'])
   expect(n.tile).toEqual(n.expectedTile)
   expect(n.homeTabs).toContain('deck')
+  expect(n.homeTabs).toContain('btn-backup')
   expect(n.homeTabs).toContain('btn-import')
   expect(n.homeTabs).toContain('btn-new-set')
   expect(n.editorOpened).toBe(true)
@@ -264,5 +311,39 @@ it('launch 1: window, fonts, network, then create a set, add/edit/delete/move ca
   expect(n.escapeClosed).toBe(true)
   expect(n.emptyAfterDelete).toBe(true)
   expect(n.setsLeft).toBe(0)
-  rmSync(dataDir, { recursive: true, force: true })
+
+  // launch 3: brand-new clean temp folder, restore full backup .zip with Cancel then Confirm
+  const c = launch(dataDir3, '3', { FATEQVIZ_SMOKE_BACKUP_FILE: 'restore-input.zip' })
+  const r3 = c.scenario
+  expect(c.crash).toBeUndefined()
+  expect(c.userData).toBe(dataDir3)
+  expect(r3.emptyShown).toBe(true)
+  expect(r3.initialSets).toBe(0)
+  expect(r3.backupDialogOpened).toBe(true)
+  expect(r3.confirmOpened).toBe(true)
+  expect(r3.confirmHasFile).toBe(true)
+  expect(r3.confirmHasCounts).toBe(true)
+  expect(r3.confirmButtonText).toBe(r3.expectedConfirmButtonText)
+  expect(r3.cancelReturnedToBackup).toBe(true)
+  expect(r3.setsAfterCancel).toBe(0)
+  expect(r3.restoreSuccess).toBe(true)
+  expect(r3.restoreSuccessIcon).toBe(true)
+  expect(r3.restoredPills).toEqual({
+    all: '4',
+    unsorted: '2',
+    folders: [{ name: 'Работа 2026', count: '2', pressed: 'false' }]
+  })
+  expect(r3.restoredTitles).toEqual(['Folder set', 'Second set', 'Smoke set', 'imported-20'])
+  expect(r3.restoredSmokeCards).toEqual([
+    { term: 'T3 edited', definition: 'D3', starred: 1 },
+    { term: 'T1', definition: 'D1', starred: 0 },
+    { term: 'T5', definition: 'D5', starred: 0 },
+    { term: 'T4', definition: 'D4', starred: 0 }
+  ])
+  expect(r3.restoredStarPressed).toBe(true)
+  expect(r3.preRestoreBakCreated).toBe(true)
+  } finally {
+    rmSync(dataDir, { recursive: true, force: true })
+    rmSync(dataDir3, { recursive: true, force: true })
+  }
 }, 240000)

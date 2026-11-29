@@ -9,6 +9,7 @@ import { FolderDialog } from './FolderDialog'
 import { ALL, UNSORTED, countSets, filterSets, sameFilter, selectionAfterDelete, validFilter, type Filter } from './folders'
 import { ErrorNote } from './Modal'
 import { NewSetDialog } from './NewSetDialog'
+import { BackupDialog } from '../import/BackupDialog'
 import './sets.css'
 
 export function HomePage({
@@ -26,6 +27,7 @@ export function HomePage({
   const [folders, setFolders] = useState<Folder[] | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
+  const [backupOpen, setBackupOpen] = useState(false)
   const [folderModal, setFolderModal] = useState<'new' | 'rename' | null>(null)
   const [deletingFolder, setDeletingFolder] = useState(false)
 
@@ -81,6 +83,14 @@ export function HomePage({
                 </button>
               </>
             )}
+            <button
+              type="button"
+              className="btn"
+              data-testid="btn-backup"
+              onClick={() => setBackupOpen(true)}
+            >
+              {t.backupBtn}
+            </button>
             <button
               type="button"
               className="btn"
@@ -155,6 +165,15 @@ export function HomePage({
           </div>
         </div>
       </div>
+      {backupOpen && (
+        <BackupDialog
+          onClose={() => setBackupOpen(false)}
+          onRestored={async () => {
+            onFilter(ALL)
+            await load()
+          }}
+        />
+      )}
       {creating && (
         <NewSetDialog
           folderId={selectedFolder ? selectedFolder.id : null}

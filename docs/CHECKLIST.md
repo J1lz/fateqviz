@@ -130,7 +130,18 @@ Tick a box only after running the check.
 - [ ] Manual import of a real local .txt/.csv/.tsv file in `npm run dev` (to verify by the user)
 
 ## Stage 8: Export and backup
-- [ ] 
+- [x] Pure set export and JSON import helpers (`src/shared/exportSet.ts`): RFC 4180 CSV (`exportSetToCsv`, exact round-trip with `parseCards` comma separator), versioned set JSON (`fateqviz-set` v1, `exportSetToJson` / `parseSetJson` with BOM, `LIMITS`, and `starred` validation), and `safeExportFileName` Windows sanitization (`tests/exportSet.test.ts`, 8 tests, executed)
+- [x] Zero-dependency PKZIP module (`src/main/zip.ts`, built-in `node:zlib` only) and full backup/restore engine (`src/main/backup.ts`): all 7 tables + `media/` round-trip byte-for-byte into clean folder, missing/stale `media/` handling, pre-restore `.bak` safety copy in `<dataDir>/backups/`, atomic SQLite transaction, strict validation/FK/CRC/path-traversal/zip-bomb guards (`tests/backup.test.ts`, 8 tests, executed)
+- [x] Typed IPC and preload API (`window.fateqviz.backup`: `exportSet`, `createBackup`, `inspectBackup`, `restoreBackup`, `cancelRestore`) with native Save/Open dialogs in main process, single-use random restore tokens, smoke-only dialog hook confined to `FATEQVIZ_DATA_DIR`, and optional `starred` flag in `createSet` (`tests/db.test.ts`, executed)
+- [x] Export, Backup, and JSON set import UI: `SetEditor` "Export" button (`btn-export-set`) + `ExportDialog` (CSV/JSON with SVG check/error feedback), `HomePage` "Backup" button (`btn-backup`) + `BackupDialog` + mandatory `ConfirmDialog` showing filename, export date, counts, and safety-copy warning, plus `ImportPage` `.json` detection with `import-json-badge` and preserved `starred` flags (smoke launch 1 and 3, executed)
+- [x] End-to-end Electron smoke flow: export `Smoke set` (4 cards, card 1 starred) to CSV and JSON -> re-import both via real `<input type="file">` with identical cards and `starred === 1` -> create full `.zip` backup -> Launch 3 on brand-new clean temp `FATEQVIZ_DATA_DIR` starts empty, verifies `ConfirmDialog` counts, tests Cancel (stays empty), confirms Restore -> reloads restored folder (`Работа 2026`), 4 sets, card counts, `starred === 1`, and pre-restore `.bak` (smoke launch 1, 2, 3, executed)
+- [x] Format specification written in `docs/FORMAT.md` (full `.zip` layout, `data.json` all 7 tables, `fateqviz-set` v1 JSON, RFC 4180 CSV, restore safety guarantees; zero em dashes, zero forbidden brand names) (`tests/backup.test.ts`, executed)
+- [x] EN/RU string key parity, Russian plurals (`folderCountLabel`, `mediaCountLabel`), `exportBackup.css` token-only / transform-opacity motion guard, zero new npm dependencies (`npm run notices` unchanged) (`tests/style.test.ts`, `tests/plural.test.ts`, executed)
+- [x] `npm run typecheck` clean, `npm test` green three runs in a row (`18 passed (18)`, `241 passed (241)`), `npm run smoke:dev` green (`failedLoads: 0`) (executed)
+- [x] Real `%APPDATA%\Fateqviz` unchanged (count, listing hash, sha256 of `fateqviz.db`) (executed)
+- [x] Screenshots written to `docs/design/screens` (`stage8-export-dialog.png`, `stage8-backup-dialog.png`) and checked alongside `stage2-home.png`, `stage2-editor.png`, `stage3-folders.png`, `stage7-import-preview.png` (executed)
+- [ ] Visual check of the Stage 8 screenshots (`stage8-export-dialog.png`, `stage8-backup-dialog.png`) (to verify by the user)
+- [ ] Manual export, re-import, and backup/restore test in `npm run dev` with native Windows file dialogs (to verify by the user)
 
 ## Stage 9: Spaced repetition
 - [ ] 

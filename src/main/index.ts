@@ -1,6 +1,7 @@
 import { app, BrowserWindow, ipcMain, session } from 'electron'
 import { join } from 'node:path'
 import { APP_NAME } from '../shared/appName'
+import { registerBackupIpc } from './backupIpc'
 import { runSmoke } from './smoke'
 import { closeDb, openAppDb } from './db/connection'
 import { registerDbIpc } from './db/ipc'
@@ -95,6 +96,10 @@ app.whenReady().then(() => {
   })
   openAppDb(app.getPath('userData'))
   registerDbIpc() // once, not per window
+  registerBackupIpc(
+    () => app.getPath('userData'),
+    () => app.getVersion()
+  )
   createWindow()
 })
 

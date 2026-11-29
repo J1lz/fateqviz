@@ -22,9 +22,17 @@ const obj = (v: unknown, what: string): Record<string, unknown> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : bad(`${what} must be an object`)
 
 export const vFolderName = (v: unknown) => vText(v, LIMITS.folderName, 'name')
-export function vCardInput(v: unknown): { term: string; definition: string } {
+export function vCardInput(v: unknown): { term: string; definition: string; starred?: 0 | 1 } {
   const o = obj(v, 'card')
-  return { term: vText(o.term, LIMITS.text, 'term'), definition: vText(o.definition, LIMITS.text, 'definition') }
+  const res: { term: string; definition: string; starred?: 0 | 1 } = {
+    term: vText(o.term, LIMITS.text, 'term'),
+    definition: vText(o.definition, LIMITS.text, 'definition')
+  }
+  if (o.starred !== undefined) {
+    if (o.starred !== 0 && o.starred !== 1) return bad('starred must be 0 or 1')
+    res.starred = o.starred
+  }
+  return res
 }
 // description may be empty (or missing); title may not.
 export function vSetPatch(v: unknown): { title: string; description: string } {

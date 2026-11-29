@@ -29,11 +29,65 @@ export type Result<T> = { ok: true; data: T } | { ok: false; error: string }
 
 export const LIMITS = { title: 200, description: 2000, text: 5000, folderName: 100 } as const
 
+export interface NewCardInput {
+  term: string
+  definition: string
+  starred?: 0 | 1
+}
+
 export interface NewSetInput {
   title: string
   description?: string
   folderId?: number | null
-  cards?: { term: string; definition: string }[]
+  cards?: NewCardInput[]
+}
+
+export type ExportSetFormat = 'csv' | 'json'
+
+export interface ExportSetResult {
+  canceled: boolean
+  fileName?: string
+  cardCount?: number
+}
+
+export interface BackupSummary {
+  folders: number
+  sets: number
+  cards: number
+  mediaFiles: number
+  exportedAt: string
+  schemaVersion: number
+}
+
+export interface CreateBackupResult {
+  canceled: boolean
+  fileName?: string
+  folders?: number
+  sets?: number
+  cards?: number
+  mediaFiles?: number
+}
+
+export interface InspectBackupResult {
+  canceled: boolean
+  fileName?: string
+  token?: string
+  summary?: BackupSummary
+}
+
+export interface BackupRestoreSummary {
+  folders: number
+  sets: number
+  cards: number
+  mediaFiles: number
+}
+
+export interface BackupApi {
+  exportSet(setId: number, format: ExportSetFormat): Promise<Result<ExportSetResult>>
+  createBackup(): Promise<Result<CreateBackupResult>>
+  inspectBackup(): Promise<Result<InspectBackupResult>>
+  restoreBackup(token: string): Promise<Result<BackupRestoreSummary>>
+  cancelRestore(token: string): Promise<Result<null>>
 }
 
 // Named methods only: this is the whole database surface the renderer gets.

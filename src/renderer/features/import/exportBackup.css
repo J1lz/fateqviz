@@ -1,0 +1,45 @@
+/* Tokens only: no raw colors or hardcoded durations. Transitions animate transform/opacity via --dur-* tokens. */
+.eb-subtitle {
+  margin: 0 0 14px;
+  font: 400 14.5px/1.4 var(--font-body);
+  color: var(--color-ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.eb-options {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.eb-option {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 12px 14px;
+  background: var(--color-paper);
+  border: var(--border-input);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-press);
+}
+
+.eb-option__hint {
+  margin: 0;
+  font: 400 13.5px/1.35 var(--font-body);
+  color: var(--color-ink-soft);
+}
+
+.eb-option__btn {
+  padding: 7px 16px;
+  font-size: 14.5px;
+}
+
+.note--success {
+  color: var(--color-success);
+  border-color: var(--color-success);
+}
+
+.note--success svg {
+  stroke-linejoin: round;
+}

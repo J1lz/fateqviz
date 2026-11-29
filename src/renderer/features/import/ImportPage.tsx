@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
 import { LIMITS, type Folder } from '../../../shared/dbTypes'
+import { parseSetJson } from '../../../shared/exportSet'
 import {
   MAX_IMPORT_CARDS,
   MAX_IMPORT_FILE_BYTES,
@@ -74,13 +75,36 @@ export function ImportPage({
   const [customSep, setCustomSep] = useState(';')
   const [rawText, setRawText] = useState('')
   const [fileName, setFileName] = useState('')
+  const [fileIsJson, setFileIsJson] = useState(false)
   const [fileError, setFileError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   const fileRef = useRef<HTMLInputElement>(null)
+  const autoTitleRef = useRef('')
+  const autoDescRef = useRef('')
   const backRef = useRef(onBack)
   backRef.current = onBack
+
+  const applyAutoTitle = useCallback((next: string) => {
+    setTitle((cur) => {
+      if (cur.trim() === '' || cur === autoTitleRef.current) {
+        autoTitleRef.current = next
+        return next
+      }
+      return cur
+    })
+  }, [])
+
+  const applyAutoDesc = useCallback((next: string) => {
+    setDescription((cur) => {
+      if (cur.trim() === '' || cur === autoDescRef.current) {
+        autoDescRef.current = next
+        return next
+      }
+      return cur
+    })
+  }, [])
 
   useEffect(() => {
     void (async () => {
@@ -110,44 +134,102 @@ export function ImportPage({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
+  const jsonState = useMemo(() => {
+    const trimmed = rawText.replace(/^\uFEFF/, '').trimStart()
+    if (!fileIsJson && !trimmed.startsWith('{')) return null
+    const res = parseSetJson(rawText)
+    if (res.ok) return { res }
+    if (fileIsJson || /"format"\s*:\s*"fateqviz-set"/.test(trimmed)) return { res }
+    return null
+  }, [rawText, fileIsJson])
+
   const parsed = useMemo(
-    () => parseCards(rawText, { separator, customSeparator: customSep }),
-    [rawText, separator, customSep]
+    () =>
+      jsonState
+        ? { cards: [], badLines: [], skippedEmpty: 0, invalidSeparator: false }
+        : parseCards(rawText, { separator, customSeparator: customSep }),
+    [jsonState, rawText, separator, customSep]
   )
 
+  const isJsonValid = jsonState !== null && jsonState.res.ok
+  const isJsonInvalid = jsonState !== null && !jsonState.res.ok
+
+  const cardsToImport = useMemo(() => {
+    if (jsonState) {
+      if (!jsonState.res.ok) return []
+      return jsonState.res.data.cards.map((c, idx) => ({
+        term: c.term,
+        definition: c.definition,
+        starred: c.starred,
+        key: `json-${idx}`
+      }))
+    }
+    return parsed.cards.map((c, idx) => ({
+      term: c.term,
+      definition: c.definition,
+      starred: 0 as const,
+      key: `${c.line}-${idx}`
+    }))
+  }, [jsonState, parsed.cards])
+
   const loaded = folders !== null
-  const previewRows = parsed.cards.slice(0, PREVIEW_ROW_CAP)
+  const previewRows = cardsToImport.slice(0, PREVIEW_ROW_CAP)
 
-  const handleFileChange = useCallback(async (e: ChangeEvent<HTMLInputElement>) => {
-    const input = e.currentTarget
-    const file = input.files?.[0]
-    input.value = ''
-    if (!file) return
+  const handleFileChange = useCallback(
+    async (e: ChangeEvent<HTMLInputElement>) => {
+      const input = e.currentTarget
+      const file = input.files?.[0]
+      input.value = ''
+      if (!file) return
 
-    setSubmitError(null)
-    if (file.size > MAX_IMPORT_FILE_BYTES) {
-      setFileError(t.importErrFileTooLarge)
-      return
-    }
-
-    try {
-      const content = await file.text()
-      setFileError(null)
-      setFileName(file.name)
-      setRawText(content)
-      setSeparator(detectSeparator(content, file.name))
-      const suggested = titleFromFileName(file.name)
-      if (suggested) {
-        setTitle((cur) => (cur.trim() === '' ? suggested : cur))
+      setSubmitError(null)
+      if (file.size > MAX_IMPORT_FILE_BYTES) {
+        setFileError(t.importErrFileTooLarge)
+        return
       }
-    } catch {
-      setFileError(t.importErrFileRead)
-    }
-  }, [])
+
+      try {
+        const content = await file.text()
+        const isJsonFile = file.name.trim().toLowerCase().endsWith('.json')
+        const looksJson = isJsonFile || content.replace(/^\uFEFF/, '').trimStart().startsWith('{')
+        const jsonRes = looksJson ? parseSetJson(content) : null
+
+        setFileName(file.name)
+        setRawText(content)
+
+        if (jsonRes?.ok) {
+          setFileIsJson(true)
+          setFileError(null)
+          applyAutoTitle(jsonRes.data.title)
+          applyAutoDesc(jsonRes.data.description)
+          return
+        }
+
+        if (isJsonFile) {
+          setFileIsJson(true)
+          setFileError(t.importErrInvalidJson)
+          return
+        }
+
+        setFileIsJson(false)
+        setFileError(null)
+        setSeparator(detectSeparator(content, file.name))
+        const suggested = titleFromFileName(file.name)
+        if (suggested) applyAutoTitle(suggested)
+      } catch {
+        setFileError(t.importErrFileRead)
+      }
+    },
+    [applyAutoTitle, applyAutoDesc]
+  )
 
   const handleSubmit = useCallback(async () => {
     if (busy) return
-    if (parsed.invalidSeparator) {
+    if (isJsonInvalid) {
+      setSubmitError(t.importErrInvalidJson)
+      return
+    }
+    if (!isJsonValid && parsed.invalidSeparator) {
       setSubmitError(t.importErrCustomSep)
       return
     }
@@ -160,11 +242,11 @@ export function ImportPage({
       setSubmitError(t.errTooLong)
       return
     }
-    if (parsed.cards.length === 0) {
+    if (cardsToImport.length === 0) {
       setSubmitError(t.importErrNoCards)
       return
     }
-    if (parsed.cards.length > MAX_IMPORT_CARDS) {
+    if (cardsToImport.length > MAX_IMPORT_CARDS) {
       setSubmitError(t.importErrTooMany)
       return
     }
@@ -176,7 +258,7 @@ export function ImportPage({
         title,
         description,
         folderId,
-        cards: parsed.cards.map(({ term, definition }) => ({ term, definition }))
+        cards: cardsToImport.map(({ term, definition, starred }) => ({ term, definition, starred }))
       })
     )
     setBusy(false)
@@ -185,7 +267,7 @@ export function ImportPage({
     } else {
       setSubmitError(mapError(res.error, t))
     }
-  }, [busy, parsed, title, description, folderId, onImported])
+  }, [busy, isJsonInvalid, isJsonValid, parsed.invalidSeparator, title, description, folderId, cardsToImport, onImported])
 
   return (
     <div className="stage study-stage import-stage page-enter" data-testid="import" data-loaded={loaded}>
@@ -204,7 +286,7 @@ export function ImportPage({
           </div>
           <div className="study__head-right">
             <span className="import__count" data-testid="import-count">
-              {cardCountLabel(parsed.cards.length, lang)}
+              {cardCountLabel(cardsToImport.length, lang)}
             </span>
           </div>
         </header>
@@ -273,7 +355,7 @@ export function ImportPage({
                   <input
                     ref={fileRef}
                     type="file"
-                    accept=".txt,.csv,.tsv,text/plain,text/csv,text/tab-separated-values"
+                    accept=".txt,.csv,.tsv,.json,text/plain,text/csv,text/tab-separated-values,application/json"
                     className="sr-only"
                     tabIndex={-1}
                     data-testid="import-file"
@@ -297,13 +379,14 @@ export function ImportPage({
                   <span className="import-sep__label">{t.importSepLabel}</span>
                   <div className="import-sep__bar" role="group" aria-label={t.importSepLabel}>
                     {SEP_OPTIONS.map((opt) => {
-                      const active = separator === opt.kind
+                      const active = !isJsonValid && separator === opt.kind
                       return (
                         <button
                           key={opt.kind}
                           type="button"
                           className={`pill import-sep__pill${active ? ' pill--active' : ''}`}
                           aria-pressed={active}
+                          disabled={isJsonValid || isJsonInvalid}
                           data-testid={opt.testid}
                           onClick={() => {
                             setSubmitError(null)
@@ -314,7 +397,7 @@ export function ImportPage({
                         </button>
                       )
                     })}
-                    {separator === 'custom' && (
+                    {!isJsonValid && !isJsonInvalid && separator === 'custom' && (
                       <input
                         type="text"
                         className="import-sep__custom"
@@ -340,8 +423,24 @@ export function ImportPage({
                     placeholder={t.importPastePlaceholder}
                     value={rawText}
                     onChange={(e) => {
+                      const next = e.target.value
                       setSubmitError(null)
-                      setRawText(e.target.value)
+                      setRawText(next)
+                      const trimmed = next.replace(/^\uFEFF/, '').trimStart()
+                      if (trimmed.length === 0) {
+                        setFileIsJson(false)
+                        setFileError(null)
+                      } else if (trimmed.startsWith('{')) {
+                        const jr = parseSetJson(next)
+                        if (jr.ok) {
+                          setFileError(null)
+                          applyAutoTitle(jr.data.title)
+                          applyAutoDesc(jr.data.description)
+                        }
+                      } else if (fileIsJson) {
+                        setFileIsJson(false)
+                        setFileError(null)
+                      }
                     }}
                   />
                 </label>
@@ -368,13 +467,19 @@ export function ImportPage({
                 <div className="import-preview__head">
                   <h2 className="import-preview__title">{t.importPreviewTitle}</h2>
                   <div className="import-preview__stats">
+                    {isJsonValid && (
+                      <span className="import-stat import-stat--json" data-testid="import-json-badge">
+                        <CheckIcon className="import-stat__icon" />
+                        <span>{t.importJsonBadge}</span>
+                      </span>
+                    )}
                     <span
                       className="import-stat import-stat--valid"
                       data-testid="import-valid-count"
-                      data-count={parsed.cards.length}
+                      data-count={cardsToImport.length}
                     >
                       <CheckIcon className="import-stat__icon" />
-                      <span>{t.importValidCount.replace('{count}', String(parsed.cards.length))}</span>
+                      <span>{t.importValidCount.replace('{count}', String(cardsToImport.length))}</span>
                     </span>
                     <span
                       className={`import-stat${parsed.badLines.length > 0 ? ' import-stat--bad' : ''}`}
@@ -410,24 +515,36 @@ export function ImportPage({
                 )}
 
                 <div className="import-list-wrap" data-testid="import-preview-list">
-                  {parsed.cards.length === 0 ? (
+                  {cardsToImport.length === 0 ? (
                     <p className="import-preview__empty">{t.importPreviewEmpty}</p>
                   ) : (
                     <>
                       <ol className="import-list">
                         {previewRows.map((c, idx) => (
-                          <li key={`${c.line}-${idx}`} className="import-row" data-testid="import-preview-row">
-                            <span className="import-row__n">{idx + 1}</span>
+                          <li key={c.key} className="import-row" data-testid="import-preview-row">
+                            <span className="import-row__n">
+                              <span>{idx + 1}</span>
+                              {c.starred === 1 && (
+                                <span
+                                  className="import-row__star"
+                                  data-testid="import-preview-star"
+                                  aria-label={t.importJsonStarred}
+                                  title={t.importJsonStarred}
+                                >
+                                  <Star className="import-row__star-icon" />
+                                </span>
+                              )}
+                            </span>
                             <span className="import-row__term" data-testid="import-preview-term">{c.term}</span>
                             <span className="import-row__def" data-testid="import-preview-def">{c.definition}</span>
                           </li>
                         ))}
                       </ol>
-                      {parsed.cards.length > PREVIEW_ROW_CAP && (
+                      {cardsToImport.length > PREVIEW_ROW_CAP && (
                         <p className="import-preview__more">
                           {t.importPreviewMore
                             .replace('{shown}', String(PREVIEW_ROW_CAP))
-                            .replace('{total}', String(parsed.cards.length))}
+                            .replace('{total}', String(cardsToImport.length))}
                         </p>
                       )}
                     </>

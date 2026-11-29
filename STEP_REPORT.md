@@ -1,3 +1,68 @@
+# Этап 8: экспорт наборов и полное резервное копирование
+
+## Что сделано
+- **Чистые хелперы экспорта набора и импорта JSON (`src/shared/exportSet.ts`)**:
+  - `exportSetToCsv(cards)`: RFC 4180 CSV (2 столбца `term,definition`, экранирование `"` как `""`, кавычки для запятых, кавычек, переносов строк и крайних пробелов, переводы строк `\r\n`), точный round-trip с `parseCards(..., { separator: 'comma' })`.
+  - `exportSetToJson(set, cards, exportedAt?)` и `parseSetJson(raw)`: версионированный JSON `format: 'fateqviz-set'`, `version: 1` с сохранением `title`, `description`, карточек и флагов `starred` (`0 | 1`); удаление UTF-8 BOM, валидация `LIMITS` и лимита 1..1000 карточек, возврат `Result<T>` без исключений.
+  - `safeExportFileName(title, ext)`: очистка недопустимых в Windows символов (`<>:"/\|?*` и управляющих), обрезка крайних точек/пробелов, защита от зарезервированных имен (`CON`, `NUL` и т.д.), лимит длины и запасные имена `fateqviz-set` / `fateqviz-backup`.
+- **PKZIP без сторонних зависимостей (`src/main/zip.ts`)**:
+  - `createZip` и `readZip` только на встроенном `node:zlib` (`deflateRawSync`, `inflateRawSync`, `crc32`), нуль новых npm-пакетов.
+  - Флаг UTF-8 имен (`0x0800`), поддержка Stored (`0`) и Deflate (`8`), проверка EOCD, Central Directory, Local File Header, CRC-32, защита от zip-бомб (`maxOutputLength`, лимиты 10 000 записей и 50 МБ), запрет обхода путей (`..`), абсолютных путей, букв дисков (`C:`), нулевых байтов и дубликатов.
+- **Движок полного бэкапа и восстановления (`src/main/backup.ts`)**:
+  - Формат `BackupDataV1` (`format: 'fateqviz-backup'`, `formatVersion: 1`, `schemaVersion`, `appVersion`, `exportedAt`, детерминированная выгрузка всех 7 таблиц: `folders`, `sets`, `cards`, `card_state`, `review_log`, `sessions`, `settings`).
+  - `createBackupZip` / `createBackupPackage`: упаковывает `data.json` и все регулярные файлы из `<dataDir>/media/` в `media/<relPath>` (корректно работает при отсутствии или пустоте `media/`).
+  - `validateBackupData` и `inspectBackupZip`: полная валидация схемы, версий (`1 <= schemaVersion <= MIGRATIONS.length`), типов, лимитов, `starred`/`correct` в `{0, 1}`, ссылочной целостности внешних ключей по всем 7 таблицам и путей `media/` без изменения БД и диска.
+  - `restoreBackupZip`: сначала вызывает `inspectBackupZip`, затем выполняет `PRAGMA wal_checkpoint(TRUNCATE)` и сохраняет страховочную копию `fateqviz.db.pre-restore.<timestamp>.bak` в `<dataDir>/backups/`, атомарно переписывает все 7 таблиц в одной транзакции SQLite с сохранением точных ID и метаданных, и после коммита атомарно подменяет `<dataDir>/media/` через staging-каталог (удаляя устаревшие медиафайлы).
+- **Типизированный IPC, `preload` и поддержка `starred` (`src/shared/dbTypes.ts`, `src/main/backupIpc.ts`, `src/main/index.ts`, `src/preload/index.ts`, `src/renderer/global.d.ts`, `src/main/db/validate.ts`, `src/main/db/repo.ts`, `src/shared/plural.ts`)**:
+  - В `window.fateqviz.backup` открыты 5 узких методов: `exportSet`, `createBackup`, `inspectBackup`, `restoreBackup`, `cancelRestore`. Рендерер никогда не передает пути ФС: все диалоги сохранения/открытия выполняются в main через `dialog.showSaveDialog` / `dialog.showOpenDialog`.
+  - `inspectBackup` ограничивает размер файла 50 МБ, валидирует архив и кэширует буфер под одноразовым случайным 48-символьным hex-токеном.
+  - Хук диалогов `setSmokeDialogResolver` доступен только в main при `FATEQVIZ_SMOKE=1` и строго проверяет, что путь лежит внутри временной `FATEQVIZ_DATA_DIR`.
+  - В `createSet` / `addCard` / `vCardInput` добавлен опциональный строго валидируемый `starred?: 0 | 1` (по умолчанию `0`). В `plural.ts` добавлены `folderCountLabel` и `mediaCountLabel` для EN и RU.
+- **UI экспорта, бэкапа и импорта JSON (`src/renderer/features/import/ExportDialog.tsx`, `BackupDialog.tsx`, `exportBackup.css`, `ImportPage.tsx`, `import.css`, `src/renderer/features/sets/SetEditor.tsx`, `HomePage.tsx`, `ConfirmDialog.tsx`, `src/renderer/strings.ts`, `tests/style.test.ts`)**:
+  - В `SetEditor` добавлена кнопка «Экспорт» (`btn-export-set`, отключена при 0 карточек, сбрасывает фокус и дожидается очереди `queue.current`), открывающая `ExportDialog` на базе `Modal` с кнопками `btn-export-csv`, `btn-export-json`, статусом `export-success` с SVG-галочкой и `export-error`.
+  - В `ImportPage` расширен выбор файлов (`.json`), добавлено автоопределение формата `fateqviz-set` (из файла и вставки), автоподстановка названия и описания, бейдж `import-json-badge`, звездочки `import-preview-star` в предпросмотре и сохранение `starred` при импорте.
+  - На `HomePage` рядом с `btn-import` и `btn-new-set` добавлена кнопка «Резервная копия» (`btn-backup`), открывающая `BackupDialog` с `btn-backup-create`, `btn-backup-restore`, статусом `backup-success` с SVG-галочкой и обязательным `ConfirmDialog` (имя файла, дата экспорта, счетчики папок/наборов/карточек/медиа, предупреждение о перезаписи и страховочной копии). При отмене вызывается `cancelRestore(token)`; при подтверждении выполняется `restoreBackup(token)` и перезагрузка `HomePage` со сбросом фильтра в `ALL`.
+  - Все строки добавлены в EN и RU с паритетом ключей; `exportBackup.css` использует только токены `tokens.css` и подключен к `tests/style.test.ts`.
+- **Документация и модульные тесты (`docs/FORMAT.md`, `tests/exportSet.test.ts`, `tests/backup.test.ts`, `tests/plural.test.ts`, `tests/db.test.ts`)**:
+  - В `docs/FORMAT.md` описаны структура `.zip`, `data.json` (все 7 таблиц и колонки), JSON набора (`fateqviz-set` v1), CSV RFC 4180 и гарантии безопасности восстановления (без длинных тире и без упоминания стороннего бренда).
+  - Добавлены 8 тестов в `tests/exportSet.test.ts`, 8 тестов в `tests/backup.test.ts` (PKZIP, полный round-trip 7 таблиц + `media/` побайтово, удаление устаревших медиа, проверка `.pre-restore.*.bak`, отказ на битых/чужих архивах без порчи БД, проверка `docs/FORMAT.md`), расширены `tests/plural.test.ts` (+20 тестов) и `tests/db.test.ts` (+1 тест).
+
+## Как работают экспорт, бэкап и smoke для этапа 8 (`src/main/smoke.ts`, `tests/smoke.test.ts`)
+- В запуске 1: проверяется блокировка `btn-export-set` на пустом наборе и достижимость по `Tab` (`btn-backup` на главной и в папке, `btn-export-set` в редакторе). На наборе `Smoke set` (4 карточки, 1-я в избранном) открывается `ExportDialog`, проверяется отсутствие горизонтальной прокрутки при `800x560`, выполняются экспорт в CSV и JSON во временную `FATEQVIZ_DATA_DIR` с проверкой `export-success` и SVG-иконок.
+- Затем экспортированные CSV и JSON загружаются обратно через `ImportPage` (реальный `<input type="file">`): проверяются автоопределение запятой и точное совпадение 4 карточек для CSV, а для JSON также бейдж `import-json-badge`, автоподстановка названия и описания, `import-preview-star` и сохранение `starred === 1` в SQLite; временные копии удаляются.
+- Далее с главной открывается `BackupDialog` (проверка `800x560`) и создается полный архив `smoke-backup.zip` (`backup-success` с SVG-иконкой).
+- В запуске 3 (новая чистая временная папка `FATEQVIZ_DATA_DIR`, куда скопирован `smoke-backup.zip` как `restore-input.zip`): приложение стартует пустым (`emptyShown: true`, 0 наборов), открывает `BackupDialog` -> `btn-backup-restore`, проверяет `ConfirmDialog` с именем файла и точными счетчиками (`1 папка, 4 набора, 24 карты, 0 медиафайлов`), сначала нажимает «Отмена» (БД остается пустой, 0 наборов), затем подтверждает «Восстановить» -> проверяет `backup-success` с SVG-иконкой, перезагрузку главной с папкой `Работа 2026` и 4 наборами, точные карточки `Smoke set` со `starred === 1` (в БД и во Flashcards UI) и наличие страховочного файла `.pre-restore.*.bak` в `backups/`.
+
+## Результаты тестов (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 16 passed (16)`, `Tests 202 passed (202)`, `10.65s`.
+- `npm run typecheck`: чисто (0 ошибок).
+- `npm test` три раза подряд после финальных правок (вне песочницы, т.к. в песочнице Electron выходит с кодом `2147483651`):
+  1. `Test Files 18 passed (18)`, `Tests 241 passed (241)`, `12.78s` (`smoke.test.ts` `12590ms`).
+  2. `Test Files 18 passed (18)`, `Tests 241 passed (241)`, `12.65s` (`smoke.test.ts` `12465ms`).
+  3. `Test Files 18 passed (18)`, `Tests 241 passed (241)`, `12.73s` (`smoke.test.ts` `12554ms`).
+- `npm run smoke:dev`: `smoke:dev OK {"rootChildren":1,"fateqviz":"object","failedLoads":0,"heading":"Мои наборы","tile":{"title":"Smoke set","count":"4 карты","tiles":1}}`.
+- `npm run screenshots`: успешно (`failedLoads: 0`, `tiles: 7`).
+- `npm run notices`: `8 packages`, `THIRD-PARTY-NOTICES.md` без изменений (нуль новых зависимостей; `package.json` не менялся).
+- Аудит кода (`src/`, `tests/`, `docs/FORMAT.md`): длинных тире (`\u2014`) `0`, упоминаний запрещенного бренда `0`. Остаточных процессов `electron` и `node` проекта нет.
+
+## Скриншоты и визуальная проверка (`docs/design/screens`, 1000x700)
+- Сгенерированы и визуально проверены `stage8-export-dialog.png` и `stage8-backup-dialog.png`, а также перепроверены `stage2-home.png`, `stage2-editor.png`, `stage3-folders.png` и `stage7-import-preview.png` на отсутствие регрессий.
+- Оба диалога этапа 8 ровные, с плоской бумагой `--color-paper` под текстом и описаниями, четкими пилюлями и без обрезания или переполнения. Кнопки на главной, в выбранной папке, в редакторе и на экране импорта помещаются чисто.
+
+## Выполнено и только прочитано
+- Выполнено: `npm run typecheck`, `npx vitest run tests/exportSet.test.ts tests/backup.test.ts tests/plural.test.ts tests/db.test.ts tests/style.test.ts tests/identity.test.ts`, `npm test` (база + предварительный прогон + 3 финальных прогона подряд), `npm run smoke:dev`, `npm run screenshots` с визуальной проверкой PNG, `npm run notices`, снимки `%APPDATA%\Fateqviz` до и после, проверка процессов, аудит длинных тире и бренда, `git status -s`, `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/CHECKLIST.md`, `STEP_REPORT.md`, `package.json`, `src/main/dataDir.ts`, `src/main/db/connection.ts`, `src/main/db/migrations.ts`, `src/main/db/handlers.ts`, `src/main/db/ipc.ts`, `src/shared/parseCards.ts`, `src/renderer/App.tsx`, `src/renderer/features/sets/Modal.tsx`, `src/renderer/features/sets/draft.ts`, `src/renderer/features/sets/sets.css`, `src/renderer/styles/tokens.css`, `src/renderer/styles/global.css`, `src/renderer/components/FeedbackBadge.tsx`, `tests/identity.test.ts`, `scripts/screenshots.mjs`, `scripts/smoke-dev.mjs`. Зависимости и версия `package.json` не менялись; коммиты не создавались.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `180` файлов, `LISTING_SHA256=911ba98b65f4709ed1cbed99e4ee4f6a8e628649c229b338cbbcd02240e8fa03`, `DB_SHA256=ba5616b4f4f052462bb73836bcb88d75e235577bcb4ab7e244b07c2be89947b4`.
+- `%APPDATA%\Fateqviz` после: `180` файлов, `LISTING_SHA256=911ba98b65f4709ed1cbed99e4ee4f6a8e628649c229b338cbbcd02240e8fa03`, `DB_SHA256=ba5616b4f4f052462bb73836bcb88d75e235577bcb4ab7e244b07c2be89947b4`.
+- Полностью идентичны.
+
+## Что осталось для ручной проверки
+- В `docs/CHECKLIST.md` оставлены неотмеченными визуальная проверка `stage8-export-dialog.png` и `stage8-backup-dialog.png` пользователем и ручная проверка экспорта/импорта и бэкапа/восстановления с нативными диалогами Windows в `npm run dev` (`to verify by the user`).
+
+---
+
 # Этап 7: импорт из текста, CSV и TSV
 
 ## Что сделано

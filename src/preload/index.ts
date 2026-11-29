@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { DbApi } from '../shared/dbTypes'
+import type { BackupApi, DbApi } from '../shared/dbTypes'
 
 // Fixed channel per named method; the renderer can never choose a channel or send SQL.
 const db: DbApi = {
@@ -22,8 +22,17 @@ const db: DbApi = {
   toggleStar: (id) => ipcRenderer.invoke('db:toggleStar', id)
 }
 
+const backup: BackupApi = {
+  exportSet: (setId, format) => ipcRenderer.invoke('backup:exportSet', setId, format),
+  createBackup: () => ipcRenderer.invoke('backup:createBackup'),
+  inspectBackup: () => ipcRenderer.invoke('backup:inspectBackup'),
+  restoreBackup: (token) => ipcRenderer.invoke('backup:restoreBackup', token),
+  cancelRestore: (token) => ipcRenderer.invoke('backup:cancelRestore', token)
+}
+
 contextBridge.exposeInMainWorld('fateqviz', {
   db,
+  backup,
   minimize: () => ipcRenderer.send('win:minimize'),
   toggleMaximize: () => ipcRenderer.send('win:toggle-maximize'),
   close: () => ipcRenderer.send('win:close'),

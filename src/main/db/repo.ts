@@ -71,12 +71,13 @@ export function listCards(db: Db, setId: number): Card[] {
 function getCard(db: Db, id: number): Card {
   return must(db.prepare('SELECT id, set_id, position, term, definition, image_path, starred FROM cards WHERE id = ?').get(id) as Card | undefined, 'Card')
 }
-export function addCard(db: Db, setId: number, c: { term: string; definition: string }): Card {
+export function addCard(db: Db, setId: number, c: { term: string; definition: string; starred?: 0 | 1 }): Card {
   return db.transaction(() => {
     must(db.prepare('SELECT id FROM sets WHERE id = ?').get(setId), 'Set')
+    const starred = c.starred === 1 ? 1 : 0
     const r = db
-      .prepare('INSERT INTO cards (set_id, position, term, definition) SELECT ?, COALESCE(MAX(position) + 1, 0), ?, ? FROM cards WHERE set_id = ?')
-      .run(setId, c.term, c.definition, setId)
+      .prepare('INSERT INTO cards (set_id, position, term, definition, starred) SELECT ?, COALESCE(MAX(position) + 1, 0), ?, ?, ? FROM cards WHERE set_id = ?')
+      .run(setId, c.term, c.definition, starred, setId)
     touchSet(db, setId)
     return getCard(db, Number(r.lastInsertRowid))
   })()

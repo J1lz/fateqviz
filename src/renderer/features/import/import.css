@@ -233,6 +233,11 @@
   color: var(--color-success);
 }
 
+.import-stat--json {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
 .import-stat--bad {
   border-color: var(--color-error);
   color: var(--color-error);
@@ -375,9 +380,28 @@
 }
 
 .import-row__n {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
   font-weight: 700;
   color: var(--color-ink-soft);
   text-align: center;
+}
+
+.import-row__star {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.import-row__star-icon {
+  width: 12px;
+  height: 12px;
+  fill: var(--color-gold);
+  stroke: var(--color-ink);
+  stroke-width: 1.8;
+  stroke-linejoin: round;
 }
 
 .import-row__term {

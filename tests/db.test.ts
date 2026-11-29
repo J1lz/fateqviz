@@ -245,6 +245,22 @@ describe('IPC validators (callDb)', () => {
     expect(repo.listSets(db)).toEqual([])
   })
 
+  it('createSet accepts optional starred 0 | 1 and rejects invalid starred values', () => {
+    err('createSet', { title: 'bad', cards: [{ term: 'a', definition: 'b', starred: 2 }] })
+    err('createSet', { title: 'bad', cards: [{ term: 'a', definition: 'b', starred: true }] })
+    const r = call('createSet', {
+      title: 'starred-import',
+      cards: [
+        { term: 't1', definition: 'd1', starred: 1 },
+        { term: 't2', definition: 'd2', starred: 0 },
+        { term: 't3', definition: 'd3' }
+      ]
+    })
+    expect(r.ok).toBe(true)
+    const created = (r as { ok: true; data: { id: number } }).data
+    expect(repo.listCards(db, created.id).map((c) => c.starred)).toEqual([1, 0, 0])
+  })
+
   it('direction and id lists are checked', () => {
     const s = set('S', 2)
     const c = repo.listCards(db, s.id)[0]

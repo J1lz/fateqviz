@@ -1,9 +1,10 @@
 import { app, BrowserWindow, session } from 'electron'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { APP_NAME } from '../shared/appName'
-import { cardCountLabel, setCountLabel } from '../shared/plural'
+import { cardCountLabel, folderCountLabel, mediaCountLabel, setCountLabel } from '../shared/plural'
 import { STRINGS, langOf } from '../renderer/strings'
+import { setSmokeDialogResolver } from './backupIpc'
 import { DB_FILE, closeDb } from './db/connection'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
@@ -73,7 +74,8 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
   }
   const sets = () => js<{ ok: boolean; data: Row[] }>('window.fateqviz.db.listSets()')
   const folders = () => js<{ ok: boolean; data: { id: number; name: string }[] }>('window.fateqviz.db.listFolders()')
-  const cards = (id: number) => js<{ ok: boolean; data: { term: string; definition: string }[] }>(`window.fateqviz.db.listCards(${id})`)
+  const cards = (id: number) =>
+    js<{ ok: boolean; data: { term: string; definition: string; starred: 0 | 1 }[] }>(`window.fateqviz.db.listCards(${id})`)
   const homeLoaded = () => until(() => js<boolean>(`${q('home')}?.dataset.loaded === 'true'`))
   const editorLoaded = () => until(() => js<boolean>(`${q('editor')}?.dataset.loaded === 'true'`))
   const flashcardsLoaded = () => until(() => js<boolean>(`${q('flashcards')}?.dataset.loaded === 'true'`))
@@ -106,7 +108,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await homeLoaded()
     a.emptyShown = await exists('empty')
     await js('document.activeElement?.blur()')
-    a.homeTabs = await tabs(11)
+    a.homeTabs = await tabs(12)
 
     // dialog: role, aria, focus in, trap, Escape, focus back to the opener
     await focus('btn-new-set')
@@ -134,6 +136,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.studyDisabledEmpty = await js<boolean>(`${q('btn-study')}.disabled`)
     a.learnDisabledEmpty = await js<boolean>(`${q('btn-learn')}.disabled`)
     a.testDisabledEmpty = await js<boolean>(`${q('btn-test')}.disabled`)
+    a.exportDisabledEmpty = await js<boolean>(`${q('btn-export-set')}.disabled`)
 
     // 5 cards; Enter in the definition field adds
     for (let i = 0; i < TERMS.length; i++) {
@@ -154,7 +157,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.upDisabledFirst = await js(`${row(0, 'card-up')}.disabled`)
     a.downDisabledLast = await js(`${row(TERMS.length - 1, 'card-down')}.disabled`)
     await focus('btn-back')
-    a.editorTabs = await tabs(36)
+    a.editorTabs = await tabs(38)
     win.setSize(800, 560)
     await wait(120)
     a.editorNoHorizOverflowMin = await js<boolean>('document.documentElement.scrollWidth <= window.innerWidth')
@@ -541,6 +544,42 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('btn-test-done')
     a.testReturnedToEditor = (await waitFor('editor')) && (await editorLoaded())
 
+    // Stage 8 part 1: Export Smoke set (4 cards, card 0 starred) to CSV and JSON via ExportDialog
+    const smokeExportDir = join(app.getPath('userData'), 'smoke-export')
+    const exportCsvPath = join(smokeExportDir, 'smoke-set.csv')
+    const exportJsonPath = join(smokeExportDir, 'smoke-set.json')
+    const backupZipPath = join(smokeExportDir, 'smoke-backup.zip')
+    setSmokeDialogResolver((req) => {
+      if (req.kind === 'save') {
+        if (req.ext === 'csv') return exportCsvPath
+        if (req.ext === 'json') return exportJsonPath
+        if (req.ext === 'zip') return backupZipPath
+      }
+      return null
+    })
+
+    a.exportEnabled = await js<boolean>(`!${q('btn-export-set')}.disabled`)
+    await click('btn-export-set')
+    a.exportDialogOpened = await waitFor('dialog')
+    win.setSize(800, 560)
+    await wait(100)
+    a.exportDialogNoOverflowMin = await js<boolean>('document.documentElement.scrollWidth <= window.innerWidth')
+    win.setSize(1000, 700)
+    await wait(100)
+
+    await click('btn-export-csv')
+    a.exportCsvSuccess = await until(async () => ((await text('export-success')) ?? '').includes('smoke-set.csv'))
+    a.exportCsvIcon = await js<boolean>(`!!${q('export-success')}?.querySelector('svg')`)
+    a.exportCsvExists = existsSync(exportCsvPath)
+
+    await click('btn-export-json')
+    a.exportJsonSuccess = await until(async () => ((await text('export-success')) ?? '').includes('smoke-set.json'))
+    a.exportJsonIcon = await js<boolean>(`!!${q('export-success')}?.querySelector('svg')`)
+    a.exportJsonExists = existsSync(exportJsonPath)
+
+    await click('btn-export-close')
+    a.exportDialogClosed = await gone('dialog')
+
     await click('btn-back')
     await homeLoaded()
     await until(async () => (await count('deck')) === 1)
@@ -634,7 +673,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('pill-folder')
     await until(async () => (await count('deck')) === 2)
     await js('document.activeElement?.blur()')
-    a.folderHomeTabs = await tabs(13)
+    a.folderHomeTabs = await tabs(14)
     a.noHorizOverflow = await js('document.documentElement.scrollWidth <= window.innerWidth')
 
     // Stage 7: Import screen from folder (checks folder preselect + Escape back), then from All sets
@@ -722,6 +761,79 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('btn-back')
     await homeLoaded()
     await until(async () => (await count('deck')) === 4)
+
+    // Stage 8 part 2: Re-import the exported CSV and JSON through ImportPage and verify exact round-trip (including starred)
+    const exportedCsvContent = readFileSync(exportCsvPath, 'utf8')
+    const exportedJsonContent = readFileSync(exportJsonPath, 'utf8')
+
+    // Re-import CSV
+    await click('btn-import')
+    await waitFor('import')
+    await importLoaded()
+    await js(`(() => {
+      const inp = ${q('import-file')}
+      const dt = new DataTransfer()
+      dt.items.add(new File([${JSON.stringify(exportedCsvContent)}], 'smoke-set.csv', { type: 'text/csv' }))
+      inp.files = dt.files
+      inp.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await until(async () => (await count('import-preview-row')) === 4)
+    a.reimportCsvCommaAuto = await js<boolean>(`${q('import-sep-comma')}?.getAttribute('aria-pressed') === 'true'`)
+    await setValue(q('import-title'), 'Smoke CSV roundtrip')
+    await click('btn-import-submit')
+    await waitFor('editor')
+    await editorLoaded()
+    const csvCopyRow = (await sets()).data.find((x) => x.title === 'Smoke CSV roundtrip')
+    const csvCopyCards = csvCopyRow ? (await cards(csvCopyRow.id)).data : []
+    a.reimportCsvCards = csvCopyCards.map((c) => ({ term: c.term, definition: c.definition }))
+    if (csvCopyRow) await js(`window.fateqviz.db.deleteSet(${csvCopyRow.id})`)
+    await click('btn-back')
+    await homeLoaded()
+    await until(async () => (await count('deck')) === 4)
+
+    // Re-import JSON (must detect JSON badge, preserve description and starred === 1 on card 0)
+    await click('btn-import')
+    await waitFor('import')
+    await importLoaded()
+    await js(`(() => {
+      const inp = ${q('import-file')}
+      const dt = new DataTransfer()
+      dt.items.add(new File([${JSON.stringify(exportedJsonContent)}], 'smoke-set.json', { type: 'application/json' }))
+      inp.files = dt.files
+      inp.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    a.reimportJsonBadge = await waitFor('import-json-badge')
+    await until(async () => (await count('import-preview-row')) === 4)
+    a.reimportJsonTitlePrefilled = await js<string>(`${q('import-title')}.value`)
+    a.reimportJsonDescPrefilled = await js<string>(`${q('import-description')}.value`)
+    a.reimportJsonStarCount = await count('import-preview-star')
+    await setValue(q('import-title'), 'Smoke JSON roundtrip')
+    await click('btn-import-submit')
+    await waitFor('editor')
+    await editorLoaded()
+    const jsonCopyRow = (await sets()).data.find((x) => x.title === 'Smoke JSON roundtrip')
+    const jsonCopyCards = jsonCopyRow ? (await cards(jsonCopyRow.id)).data : []
+    a.reimportJsonCards = jsonCopyCards.map((c) => ({ term: c.term, definition: c.definition, starred: c.starred }))
+    if (jsonCopyRow) await js(`window.fateqviz.db.deleteSet(${jsonCopyRow.id})`)
+    await click('btn-back')
+    await homeLoaded()
+    await until(async () => (await count('deck')) === 4)
+
+    // Stage 8 part 3: Create full backup .zip via BackupDialog on HomePage
+    await click('btn-backup')
+    a.backupDialogOpened = await waitFor('dialog')
+    win.setSize(800, 560)
+    await wait(100)
+    a.backupDialogNoOverflowMin = await js<boolean>('document.documentElement.scrollWidth <= window.innerWidth')
+    win.setSize(1000, 700)
+    await wait(100)
+    await click('btn-backup-create')
+    a.backupCreateSuccess = await until(async () => ((await text('backup-success')) ?? '').includes('smoke-backup.zip'))
+    a.backupCreateIcon = await js<boolean>(`!!${q('backup-success')}?.querySelector('svg')`)
+    a.backupZipExists = existsSync(backupZipPath)
+    await click('btn-backup-close')
+    a.backupDialogClosed = await gone('dialog')
+
     return a
   }
 
@@ -788,7 +900,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     b.tile = await tile()
     b.expectedTile = { title: SET_TITLE, count: cardCountLabel(4, lang), tiles: 1 }
     await js('document.activeElement?.blur()')
-    b.homeTabs = await tabs(11)
+    b.homeTabs = await tabs(12)
     await click('deck')
     b.editorOpened = (await waitFor('editor')) && (await editorLoaded())
     b.terms = await terms()
@@ -830,6 +942,68 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     b.emptyAfterDelete = await waitFor('empty')
     b.setsLeft = (await sets()).data.length
     return b
+  }
+
+  async function scenarioC(S: (typeof STRINGS)['en'], lang: 'en' | 'ru') {
+    const c: Record<string, unknown> = {}
+    const backupFileName = process.env['FATEQVIZ_SMOKE_BACKUP_FILE'] || 'restore-input.zip'
+    const restorePath = join(app.getPath('userData'), backupFileName)
+    setSmokeDialogResolver((req) => (req.kind === 'open' && req.ext === 'zip' ? restorePath : null))
+
+    await homeLoaded()
+    c.emptyShown = await exists('empty')
+    c.initialSets = (await sets()).data.length
+
+    // Open BackupDialog, pick archive, verify ConfirmDialog with counts, Cancel first -> stays empty
+    await click('btn-backup')
+    c.backupDialogOpened = await waitFor('dialog')
+    await click('btn-backup-restore')
+    c.confirmOpened = await waitFor('confirm-body')
+    const confirmBody = (await text('confirm-body')) ?? ''
+    c.confirmHasFile = confirmBody.includes(backupFileName)
+    c.confirmHasCounts =
+      confirmBody.includes(folderCountLabel(1, lang)) &&
+      confirmBody.includes(setCountLabel(4, lang)) &&
+      confirmBody.includes(cardCountLabel(24, lang)) &&
+      confirmBody.includes(mediaCountLabel(0, lang))
+    c.confirmButtonText = await text('confirm-ok')
+    c.expectedConfirmButtonText = S.backupConfirmBtn
+
+    await click('confirm-cancel')
+    c.cancelReturnedToBackup = await waitFor('btn-backup-restore')
+    c.setsAfterCancel = (await sets()).data.length
+
+    // Pick archive again and Confirm -> HomePage reloads with exact restored folders, sets, cards, and starred flag
+    await click('btn-backup-restore')
+    await waitFor('confirm-ok')
+    await click('confirm-ok')
+    c.restoreSuccess = await waitFor('backup-success')
+    c.restoreSuccessIcon = await js<boolean>(`!!${q('backup-success')}?.querySelector('svg')`)
+    await click('btn-backup-close')
+    await gone('dialog')
+
+    await until(async () => (await count('deck')) === 4)
+    c.restoredPills = await pillCounts()
+    c.restoredTitles = (await tileTitles()).sort()
+    const restoredSmoke = (await sets()).data.find((x) => x.title === SET_TITLE)
+    const restoredSmokeCards = restoredSmoke ? (await cards(restoredSmoke.id)).data : []
+    c.restoredSmokeCards = restoredSmokeCards.map((x) => ({ term: x.term, definition: x.definition, starred: x.starred }))
+
+    // Verify starred === 1 also renders in Flashcards UI
+    await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.includes(${JSON.stringify(SET_TITLE)})).click()`)
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-study')
+    await waitFor('flashcards')
+    await flashcardsLoaded()
+    c.restoredStarPressed = await js<boolean>(`${q('btn-star')}?.getAttribute('aria-pressed') === 'true'`)
+
+    // Verify pre-restore safety backup copy exists in <dataDir>/backups
+    const backupsDir = join(app.getPath('userData'), 'backups')
+    c.preRestoreBakCreated =
+      existsSync(backupsDir) && readdirSync(backupsDir).some((f) => /^fateqviz\.db\.pre-restore\..+\.bak$/.test(f))
+
+    return c
   }
 
   async function shots(S: (typeof STRINGS)['en']) {
@@ -1108,6 +1282,28 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await until(async () => (await count('import-preview-row')) === 6 && (await count('import-bad-item')) === 2)
     await js('document.activeElement?.blur()')
     await shot(dir, 'stage7-import-preview.png')
+
+    // Stage 8 screenshots: Backup dialog on HomePage and Export dialog on Physics set editor
+    await click('btn-import-back')
+    await waitFor('home')
+    await homeLoaded()
+    await click('btn-backup')
+    await waitFor('dialog')
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage8-backup-dialog.png')
+    await click('btn-backup-close')
+    await gone('dialog')
+
+    await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.startsWith('Физика')).click()`)
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-export-set')
+    await waitFor('dialog')
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage8-export-dialog.png')
+    await click('btn-export-close')
+    await gone('dialog')
+
     void S
     return { dir, tiles: 7 }
   }
@@ -1142,6 +1338,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
 
       if (phase === 'shots') r.shots = await shots(S)
       else if (phase === '2') r.scenario = await scenarioB(S, lang)
+      else if (phase === '3') r.scenario = await scenarioC(S, lang)
       else {
         r.scenario = await scenarioA(S, lang)
         r.frameless = JSON.stringify(win.getSize()) === JSON.stringify(win.getContentSize())
@@ -1173,6 +1370,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     } catch (e) {
       r.crash = String(e)
     } finally {
+      setSmokeDialogResolver(null)
       if (wc.debugger.isAttached()) {
         await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => undefined)
         wc.debugger.detach()
