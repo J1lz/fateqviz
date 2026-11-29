@@ -1,3 +1,57 @@
+# Этап 5: режим заучивания (Learn)
+
+## Что сделано
+- **Чистая логика режима заучивания (`src/shared/learn.ts`)**:
+  - `normalizeAnswer(value)`: Unicode NFC, обрезка краев, схлопывание последовательностей пробелов/табов/переносов строк до одного пробела и регистронезависимое приведение `toLocaleLowerCase()`.
+  - `isTypedAnswerCorrect(input, expected)`: отклоняет пустой и пробельный ввод, иначе сравнивает нормализованные строки.
+  - `buildRounds(cards, roundSize = 6)`: разбивает набор на сбалансированные раунды по 5-7 карточек (0 карт -> `[]`, 1-7 карт -> 1 раунд, 8-9 карт -> `[4, 4]` / `[5, 4]`, от 10 карт -> число раундов выбирается в `[ceil(n/7), floor(n/5)]` максимально близко к `n / target`, гарантируя 5-7 карточек в каждом раунде без мутации входа).
+  - `buildChoices(target, pool, rng)`: формирует до 4 уникальных вариантов ответа (определение целевой карточки и до 3 дистракторов с дедупликацией по `normalizeAnswer`) и перемешивает их через `shuffle` из `src/shared/shuffle.ts`.
+  - Автомат сессии (`initLearn`, `currentQuestion`, `submitMcq`, `submitTyped`, `advanceLearn`, `learnProgress`): при наличии менее 2 уникальных ответов карточка сразу стартует в `'written'`; верный ответ в `'mcq'` увеличивает `correctCount` и переводит карточку в `'written'` в конец очереди раунда; верный ответ в `'written'` засчитывает освоение (`masteredCount`) и удаляет карточку из очереди; ошибка в любом этапе увеличивает `wrongCount`, сохраняет этап и возвращает карточку позже в раунде (со смещением на 2 позиции, когда в очереди есть другие карточки); состояние `'feedback'` хранит `{ correct, submitted, expected, kind }` до вызова `advanceLearn`; завершение всех раундов переводит сессию в `'finished'`. Все функции чистые, не мутируют вход и принимают опциональный `rng`.
+- **Модульные тесты (`tests/learn.test.ts`, 24 теста)**: покрыты нормализация (латиница, кириллица, NFC, лишние пробелы/табы/переносы, пустой ввод), разбиение на раунды (0, 1, 4, 6, 7, 8, 9, 10, 12, 13, 14, 15, 19 карт), генерация дистракторов (4+, 2-3 карты, дубликаты по регистру/пробелам, неизменяемость входа), переход MCQ -> written, возврат ошибочной карточки позже (не сразу), пропуск MCQ для набора из 1 карточки или одинаковых ответов, многораундовое прохождение и точные итоговые счетчики.
+- **Навигация и вход из редактора (`src/renderer/App.tsx`, `src/renderer/features/sets/SetEditor.tsx`)**: тип `View` расширен `{ kind: 'learn'; id: number }`; в `SetEditor` рядом с `btn-study` добавлена кнопка «Заучивание» / «Learn» (`btn-learn`, блокируется при `!set || cards.length === 0`, снимает фокус и дожидается `queue.current` перед переходом); возврат открывает редактор того же набора.
+- **Экран заучивания (`src/renderer/features/study/LearnPage.tsx`, `src/renderer/features/study/learn.css`, `src/renderer/strings.ts`, `tests/style.test.ts`)**:
+  - Оформлен в рамке-афише `.stage` с классом `page-enter`, шапкой (`btn-learn-back`, `learn-heading`, `learn-progress`), прогресс-баром (`learn-progress-bar`, `role="progressbar"`, `aria-valuemin`/`aria-valuemax`/`aria-valuenow`) на `scaleX` с `var(--dur-transition)`.
+  - Все текстовые зоны (карточка вопроса, варианты ответа, поле ввода, панель обратной связи и итоговый экран) лежат на плоской бумаге `--color-paper` без зерна, полутонов, теней текста и raw hex; `learn.css` включен в охранные проверки `tests/style.test.ts`.
+  - В этапе `'mcq'` выводятся 2-4 варианта (`learn-option`), выбор клавишами `1`-`4`; после выбора кнопки отключаются, правильный и ошибочно выбранный варианты отмечаются SVG-иконками галочки/крестика, выводится `FeedbackBadge`, при ошибке показывается `learn-expected` и кнопка `learn-continue`.
+  - В этапе `'written'` поле `learn-input` получает автофокус, кнопка `learn-submit` проверяет ответ, выводится `FeedbackBadge`, при ошибке рядом на плоской бумаге отображаются ответ пользователя (`learn-submitted`) и правильный ответ (`learn-expected`), далее кнопка `learn-continue`. Клавиша `Enter` проверяет ввод или продолжает из feedback, `Escape` возвращает в редактор.
+  - Экран завершения (`learn-finish`) показывает счетчики (`learn-stat-mastered`, `learn-stat-correct`, `learn-stat-wrong`, `learn-stat-accuracy`) и кнопки «Повторить снова» (`btn-learn-restart`) и «К набору» (`btn-learn-done`). Все новые строки добавлены в `strings.ts` на EN и RU с паритетом ключей.
+
+## Как работает smoke для этапа 5 (`src/main/smoke.ts`, `tests/smoke.test.ts`)
+- В запуске 1 при пустом наборе проверяется блокировка `btn-learn`; в `editorTabs` проверяется достижимость `btn-learn` по `Tab`; после добавления 4 карточек (`['T3 edited'/'D3', 'T1'/'D1', 'T5'/'D5', 'T4'/'D4']`) проверяется доступность `btn-learn`.
+- После открытия режима проверяются заголовок, атрибуты прогресс-бара (`0..4`, `now=0`) и вписывание MCQ-экрана в минимальное окно `800x560`.
+- Первый вопрос MCQ намеренно отвечает неверно: проверяются `feedback-wrong` с SVG-иконкой, `learn-expected`, отключение вариантов, иконки правильного и ошибочного варианта, переход по `learn-continue` и то, что ошибочная карточка не повторяется сразу, а возвращается позже в том же раунде.
+- Далее проходятся оставшиеся MCQ и все 4 письменных вопроса, причем для `'T3 edited'` вводится `"  d3  "` и проверяется `feedback-correct` с SVG-иконкой.
+- На экране завершения (`learn-finish`) проверяются точные значения (`mastered: '4'`, `correct: '8'`, `wrong: '1'`, `accuracy: '89%'`), `aria-valuenow="4"`, вписывание в `800x560` и чистый возврат в редактор по `btn-learn-done`.
+
+## Результаты тестов (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 13 passed (13)`, `Tests 149 passed (149)` (`8.36s`).
+- `npm run typecheck`: чисто (0 ошибок).
+- `npm test` три раза подряд (вне песочницы, т.к. в песочнице Electron выходит с кодом 2147483651):
+  1. `Test Files 14 passed (14)`, `Tests 175 passed (175)`, `9.07s` (`smoke.test.ts` `8899ms`).
+  2. `Test Files 14 passed (14)`, `Tests 175 passed (175)`, `9.08s` (`smoke.test.ts` `8910ms`).
+  3. `Test Files 14 passed (14)`, `Tests 175 passed (175)`, `9.08s` (`smoke.test.ts` `8911ms`).
+- `npm run smoke:dev`: `smoke:dev OK {"rootChildren":1,"fateqviz":"object","failedLoads":0,"heading":"Мои наборы","tile":{"title":"Smoke set","count":"4 карты","tiles":1}}`.
+- `npm run screenshots`: успешно (`failedLoads: 0`, 7 плиток).
+- Проверка длинных тире (`\u2014`) во всех новых и измененных файлах кода и тестов: `0`. Остаточных процессов `electron` и `node` проекта нет.
+
+## Скриншоты и визуальная проверка (`docs/design/screens`, 1000x700)
+- Сгенерированы и визуально проверены `stage5-learn-mcq.png`, `stage5-learn-written-feedback.png`, `stage5-learn-finish.png`, а также обновленный `stage2-editor.png` с кнопкой «Заучивание».
+- После первого осмотра `stage5-learn-mcq.png` расширено ограничение строк в `.learn__opt-text` с 2 до 3 (`-webkit-line-clamp: 3`), чтобы полные определения не обрезались раньше времени; скриншоты перегенерированы и проверены повторно. На всех экранах текст, варианты ответа, поле ввода, бейдж обратной связи и итоговая карточка находятся на чистой плоской бумаге `--color-paper`.
+
+## Выполнено и только прочитано
+- Выполнено: `npm run typecheck`, `npm test` (база + 1 предварительный прогон + 3 финальных прогона подряд), `npm run smoke:dev`, `npm run screenshots` (2 прогона с визуальным просмотром PNG), снимки `%APPDATA%\Fateqviz` до и после, проверка процессов, проверка длинных тире, `git status -s`, `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/design/README.md`, `docs/CHECKLIST.md`, `src/shared/dbTypes.ts`, `src/shared/shuffle.ts`, `src/shared/plural.ts`, `src/renderer/components/FeedbackBadge.tsx`, `src/renderer/features/study/FlashcardsPage.tsx`, `src/renderer/features/study/flashcards.css`, `src/renderer/features/sets/sets.css`, `src/renderer/styles/tokens.css`, `src/renderer/styles/motion.css`, `src/renderer/styles/global.css`, `scripts/screenshots.mjs`. Зависимости, схема БД и IPC не изменялись; коммиты не создавались.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `180` файлов, `LIST_SHA256=911ba98b65f4709ed1cbed99e4ee4f6a8e628649c229b338cbbcd02240e8fa03`, `DB_SHA256=ba5616b4f4f052462bb73836bcb88d75e235577bcb4ab7e244b07c2be89947b4`.
+- `%APPDATA%\Fateqviz` после: `180` файлов, `LIST_SHA256=911ba98b65f4709ed1cbed99e4ee4f6a8e628649c229b338cbbcd02240e8fa03`, `DB_SHA256=ba5616b4f4f052462bb73836bcb88d75e235577bcb4ab7e244b07c2be89947b4`.
+- Полностью идентичны.
+
+## Что осталось для ручной проверки
+- В `docs/CHECKLIST.md` оставлены неотмеченными визуальная проверка скриншотов этапа 5 и ручное прохождение режима в `npm run dev` пользователем (`to verify by the user`).
+
+---
+
 # Исправление сбоя smoke-теста `tests/smoke.test.ts:78` (`editStored`)
 
 ## Первопричина

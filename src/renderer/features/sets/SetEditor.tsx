@@ -13,10 +13,12 @@ const api = () => window.fateqviz.db
 export function SetEditor({
   setId,
   onStudy,
+  onLearn,
   onBack
 }: {
   setId: number
   onStudy: () => void
+  onLearn: () => void
   onBack: (folderId?: number | null) => void
 }) {
   const [set, setSet] = useState<SetWithCount | null>(null)
@@ -142,6 +144,11 @@ export function SetEditor({
     await queue.current
     onStudy()
   }
+  const learn = async () => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    await queue.current
+    onLearn()
+  }
   const remove = async () => {
     await queue.current
     const r = await callApi(api().deleteSet(setId))
@@ -166,6 +173,15 @@ export function SetEditor({
             onClick={() => void study()}
           >
             {t.study}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            data-testid="btn-learn"
+            disabled={!set || cards.length === 0}
+            onClick={() => void learn()}
+          >
+            {t.learn}
           </button>
           <button type="button" className="btn btn--danger" data-testid="btn-delete-set" disabled={!set} onClick={() => setConfirming(true)}>{t.deleteSet}</button>
         </div>

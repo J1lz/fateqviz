@@ -109,7 +109,8 @@ describe('CSS tokens and Stage 4a motion guards', () => {
     'src/renderer/styles/global.css',
     'src/renderer/styles/motion.css',
     'src/renderer/features/sets/sets.css',
-    'src/renderer/features/study/flashcards.css'
+    'src/renderer/features/study/flashcards.css',
+    'src/renderer/features/study/learn.css'
   ]
 
   it.each(files)('%s has no raw hex colors', (rel) => {

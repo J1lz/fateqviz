@@ -94,7 +94,16 @@ Tick a box only after running the check.
 - [ ] Deck tiles in the grid look like the left panel of the reference, compared side by side by the user (to verify by the user)
 
 ## Stage 5: Learn mode
-- [ ] 
+- [x] Pure Learn logic (`src/shared/learn.ts`): answer normalization (NFC, trim, collapsed whitespace, locale-lowercase, empty rejected), round building (5-7 cards), unique shuffled distractors, adaptive MCQ -> written progression and delayed retry queue (tests/learn.test.ts, 24 tests, executed)
+- [x] Editor "Learn" button (`btn-learn`) disabled on empty sets, enabled when cards exist, flushes write queue before opening LearnPage, and returns cleanly to the editor (smoke launch 1, executed)
+- [x] Learn UI inside 1930s `.stage` frame with flat-paper reading areas, progress bar (`role="progressbar"`), MCQ 1-4 options with check/cross icons and `FeedbackBadge`, auto-focused written input with expected answer on wrong, keyboard shortcuts (`1`-`4`, `Enter`, `Escape`), and finish screen with counts and restart/back actions (smoke launch 1, executed)
+- [x] End-to-end 4-card Learn smoke flow: intentional wrong MCQ shows `feedback-wrong` with SVG icon and `learn-expected`, returns later in session; typed `"  d3  "` matches `"D3"` with `feedback-correct` SVG icon; finish screen shows mastered 4, correct 8, wrong 1, 89%; fits `800x560` (smoke launch 1, executed)
+- [x] EN and RU string key parity and `learn.css` token-only / transform-opacity motion guard (tests/style.test.ts, executed)
+- [x] typecheck and npm test green three runs in a row; smoke:dev green (executed)
+- [x] Real %APPDATA%\Fateqviz unchanged (count, listing hash, sha256 of the db)
+- [x] Screenshots written to docs/design/screens (stage5-learn-mcq.png, stage5-learn-written-feedback.png, stage5-learn-finish.png)
+- [ ] Visual check of the Stage 5 screenshots (to verify by the user)
+- [ ] Manual Learn session check in `npm run dev` (to verify by the user)
 
 ## Stage 6: Test mode
 - [ ] 

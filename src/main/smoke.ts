@@ -77,6 +77,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
   const homeLoaded = () => until(() => js<boolean>(`${q('home')}?.dataset.loaded === 'true'`))
   const editorLoaded = () => until(() => js<boolean>(`${q('editor')}?.dataset.loaded === 'true'`))
   const flashcardsLoaded = () => until(() => js<boolean>(`${q('flashcards')}?.dataset.loaded === 'true'`))
+  const learnLoaded = () => until(() => js<boolean>(`${q('learn')}?.dataset.loaded === 'true'`))
   const tile = async () => ({ title: await text('deck-title'), count: await text('deck-count'), tiles: await count('deck') })
   const tileTitles = () => js<string[]>(`[...document.querySelectorAll('[data-testid="deck-title"]')].map(e => e.textContent)`)
   const pillCounts = () =>
@@ -129,6 +130,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.editorOpened = (await waitFor('editor')) && (await editorLoaded())
     a.editorHeading = await js('document.querySelector("h1")?.textContent')
     a.studyDisabledEmpty = await js<boolean>(`${q('btn-study')}.disabled`)
+    a.learnDisabledEmpty = await js<boolean>(`${q('btn-learn')}.disabled`)
 
     // 5 cards; Enter in the definition field adds
     for (let i = 0; i < TERMS.length; i++) {
@@ -149,7 +151,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.upDisabledFirst = await js(`${row(0, 'card-up')}.disabled`)
     a.downDisabledLast = await js(`${row(TERMS.length - 1, 'card-down')}.disabled`)
     await focus('btn-back')
-    a.editorTabs = await tabs(32)
+    a.editorTabs = await tabs(35)
 
     // edit row 3 (blur saves); an empty definition is rejected and restored
     await js(`${row(2, 'card-term')}.focus()`)
@@ -321,6 +323,100 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await flashcardsLoaded()
     await click('btn-study-back')
     a.studyBackBtnReturned = (await waitFor('editor')) && (await editorLoaded())
+
+    // Stage 5: Learn mode (4 cards: ['T3 edited'/'D3', 'T1'/'D1', 'T5'/'D5', 'T4'/'D4'])
+    a.learnEnabled = await js<boolean>(`!${q('btn-learn')}.disabled`)
+    await click('btn-learn')
+    a.learnOpened = (await waitFor('learn')) && (await learnLoaded())
+    a.learnHeading = await text('learn-heading')
+    a.expectedLearnHeading = S.learnHeading
+    a.learnInitialBar = await js<{ min: string | null; max: string | null; now: string | null }>(
+      `(() => { const b = ${q('learn-progress-bar')}; return { min: b?.getAttribute('aria-valuemin') ?? null, max: b?.getAttribute('aria-valuemax') ?? null, now: b?.getAttribute('aria-valuenow') ?? null } })()`
+    )
+
+    win.setSize(800, 560)
+    await wait(120)
+    a.learnMcqFitsMinSize = await js<boolean>(
+      `['btn-learn-back','learn-progress-bar','learn-prompt','learn-hint'].every(id => { const r = document.querySelector('[data-testid="'+id+'"]')?.getBoundingClientRect(); return !!r && r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth }) && [...document.querySelectorAll('[data-testid="learn-option"]')].every(el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth })`
+    )
+    win.setSize(1000, 700)
+    await wait(120)
+
+    const defByTerm: Record<string, string> = { 'T3 edited': 'D3', T1: 'D1', T5: 'D5', T4: 'D4' }
+    const firstLearnPrompt = (await text('learn-prompt')) ?? ''
+    const firstExpected = defByTerm[firstLearnPrompt] ?? ''
+    // Intentionally pick a wrong MCQ choice first
+    await js(
+      `[...document.querySelectorAll('[data-testid="learn-option"]')].find(b => b.querySelector('.learn__opt-text')?.textContent !== ${JSON.stringify(firstExpected)}).click()`
+    )
+    a.learnWrongBadge = await waitFor('feedback-wrong')
+    a.learnWrongBadgeIcon = await js<boolean>(`!!${q('feedback-wrong')}?.querySelector('svg')`)
+    a.learnWrongExpected = await text('learn-expected')
+    a.learnExpectedFirst = firstExpected
+    a.learnOptionsDisabledAfterPick = await js<boolean>(
+      `[...document.querySelectorAll('[data-testid="learn-option"]')].every(b => b.disabled)`
+    )
+    a.learnOptionIcons = await js<{ correct: boolean; wrong: boolean }>(
+      `({ correct: !!document.querySelector('[data-option-state="correct"] svg'), wrong: !!document.querySelector('[data-option-state="wrong"] svg') })`
+    )
+    await click('learn-continue')
+    await gone('learn-feedback')
+    a.learnWrongNotImmediate = (await text('learn-prompt')) !== firstLearnPrompt
+
+    let learnReturnedWrongCard = false
+    let learnMixedCaseCorrect = false
+    let learnMixedCaseIcon = false
+    let learnSteps = 0
+    while (!(await exists('learn-finish')) && learnSteps < 20) {
+      learnSteps++
+      const prompt = (await text('learn-prompt')) ?? ''
+      const expected = defByTerm[prompt] ?? ''
+      const isMcq = (await count('learn-option')) > 0
+      if (isMcq) {
+        if (prompt === firstLearnPrompt) learnReturnedWrongCard = true
+        await js(
+          `[...document.querySelectorAll('[data-testid="learn-option"]')].find(b => b.querySelector('.learn__opt-text')?.textContent === ${JSON.stringify(expected)}).click()`
+        )
+        await waitFor('feedback-correct')
+        await click('learn-continue')
+        await until(async () => (await exists('learn-finish')) || !(await exists('learn-feedback')))
+      } else {
+        const answer = prompt === 'T3 edited' ? '  d3  ' : expected
+        await waitFor('learn-input')
+        await setValue(q('learn-input'), answer)
+        await click('learn-submit')
+        const ok = await waitFor('feedback-correct')
+        if (prompt === 'T3 edited') {
+          learnMixedCaseCorrect = ok
+          learnMixedCaseIcon = await js<boolean>(`!!${q('feedback-correct')}?.querySelector('svg')`)
+        }
+        await click('learn-continue')
+        await until(async () => (await exists('learn-finish')) || !(await exists('learn-feedback')))
+      }
+    }
+
+    a.learnReturnedWrongCard = learnReturnedWrongCard
+    a.learnMixedCaseCorrect = learnMixedCaseCorrect
+    a.learnMixedCaseIcon = learnMixedCaseIcon
+    a.learnFinished = await waitFor('learn-finish')
+    a.learnStats = {
+      mastered: await text('learn-stat-mastered'),
+      correct: await text('learn-stat-correct'),
+      wrong: await text('learn-stat-wrong'),
+      accuracy: await text('learn-stat-accuracy')
+    }
+    a.learnFinalBarNow = await js<string | null>(`${q('learn-progress-bar')}?.getAttribute('aria-valuenow') ?? null`)
+
+    win.setSize(800, 560)
+    await wait(120)
+    a.learnFinishFitsMinSize = await js<boolean>(
+      `['btn-learn-back','learn-progress-bar','learn-finish','btn-learn-restart','btn-learn-done'].every(id => { const r = document.querySelector('[data-testid="'+id+'"]')?.getBoundingClientRect(); return !!r && r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth })`
+    )
+    win.setSize(1000, 700)
+    await wait(120)
+
+    await click('btn-learn-done')
+    a.learnReturnedToEditor = (await waitFor('editor')) && (await editorLoaded())
 
     await click('btn-back')
     await homeLoaded()
@@ -616,6 +712,75 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await until(async () => (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'back')
     await js('document.activeElement?.blur()')
     await shot(dir, 'stage4-flashcard-back.png')
+
+    // Stage 5 screenshots: Learn MCQ, typed wrong feedback, and finish screen
+    await click('btn-study-back')
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-learn')
+    await waitFor('learn')
+    await learnLoaded()
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage5-learn-mcq.png')
+
+    const physicsMap = new Map(studyCards.map((c) => [c.term, c.definition]))
+    for (let i = 0; i < 6; i++) {
+      const prompt = (await text('learn-prompt')) ?? ''
+      const expected = physicsMap.get(prompt) ?? ''
+      await js(
+        `[...document.querySelectorAll('[data-testid="learn-option"]')].find(b => b.querySelector('.learn__opt-text')?.textContent === ${JSON.stringify(expected)}).click()`
+      )
+      await waitFor('feedback-correct')
+      await click('learn-continue')
+      await gone('learn-feedback')
+    }
+    await waitFor('learn-input')
+    await setValue(q('learn-input'), 'Сумма кинетической и потенциальной энергии замкнутой системы')
+    await click('learn-submit')
+    await waitFor('feedback-wrong')
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage5-learn-written-feedback.png')
+
+    // Complete a 5-card set to capture the finish screen with realistic stats
+    await click('btn-learn-back')
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-back')
+    await homeLoaded()
+    await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.startsWith('Неправильные')).click()`)
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-learn')
+    await waitFor('learn')
+    await learnLoaded()
+    const verbsMap = new Map(Array.from({ length: 5 }, (_, i) => [`Term ${i + 1}`, `Definition ${i + 1}`]))
+    // 1 intentional wrong on first MCQ, then complete all remaining MCQs and written prompts
+    const firstVerbPrompt = (await text('learn-prompt')) ?? ''
+    const firstVerbExpected = verbsMap.get(firstVerbPrompt) ?? ''
+    await js(
+      `[...document.querySelectorAll('[data-testid="learn-option"]')].find(b => b.querySelector('.learn__opt-text')?.textContent !== ${JSON.stringify(firstVerbExpected)}).click()`
+    )
+    await waitFor('feedback-wrong')
+    await click('learn-continue')
+    await gone('learn-feedback')
+    for (let step = 0; step < 20 && !(await exists('learn-finish')); step++) {
+      const prompt = (await text('learn-prompt')) ?? ''
+      const expected = verbsMap.get(prompt) ?? ''
+      if ((await count('learn-option')) > 0) {
+        await js(
+          `[...document.querySelectorAll('[data-testid="learn-option"]')].find(b => b.querySelector('.learn__opt-text')?.textContent === ${JSON.stringify(expected)}).click()`
+        )
+      } else {
+        await setValue(q('learn-input'), expected)
+        await click('learn-submit')
+      }
+      await waitFor('learn-feedback')
+      await click('learn-continue')
+      await until(async () => (await exists('learn-finish')) || !(await exists('learn-feedback')))
+    }
+    await waitFor('learn-finish')
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage5-learn-finish.png')
     void S
     return { dir, tiles: 7 }
   }
