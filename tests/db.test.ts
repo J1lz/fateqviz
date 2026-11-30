@@ -214,8 +214,8 @@ describe('IPC validators (callDb)', () => {
     return (r as { error: string }).error
   }
 
-  it('exposes exactly the 20 named methods', () => {
-    expect(DB_METHODS).toHaveLength(20)
+  it('exposes exactly the 22 named methods', () => {
+    expect(DB_METHODS).toHaveLength(22)
     expect(err('constructor')).toBe('Unknown method')
     expect(err('__proto__')).toBe('Unknown method')
     expect(err('prepare', 'DROP TABLE sets')).toBe('Unknown method')
@@ -380,5 +380,100 @@ describe('spaced repetition (FSRS)', () => {
 
     const ok = call('reviewCard', card.id, 3, T0)
     expect(ok.ok).toBe(true)
+  })
+})
+
+describe('match game sessions', () => {
+  const T0 = 1_760_000_000_000
+
+  beforeEach(() => open())
+
+  it('tracks best time per set, cascades on set delete, persists across reopen, and survives backup/restore', () => {
+    const s1 = set('Match A', 4)
+    const s2 = set('Match B', 3)
+
+    expect(repo.getMatchBest(db, s1.id)).toBeNull()
+    expect(repo.getMatchBest(db, s2.id)).toBeNull()
+
+    const r1 = repo.recordMatchSession(db, s1.id, 15200, T0, T0 + 15200)
+    expect(r1).toMatchObject({ elapsedMs: 15200, bestMs: 15200, isNewBest: true })
+    expect(r1.sessionId).toBeGreaterThan(0)
+    expect(repo.getMatchBest(db, s1.id)).toBe(15200)
+    expect(repo.getMatchBest(db, s2.id)).toBeNull()
+
+    // Slower round keeps previous best with isNewBest: false
+    const r2 = repo.recordMatchSession(db, s1.id, 19800, T0 + 20000, T0 + 39800)
+    expect(r2).toMatchObject({ elapsedMs: 19800, bestMs: 15200, isNewBest: false })
+    expect(repo.getMatchBest(db, s1.id)).toBe(15200)
+
+    // Equal round does not beat previous best
+    const r3 = repo.recordMatchSession(db, s1.id, 15200, T0 + 40000, T0 + 55200)
+    expect(r3).toMatchObject({ elapsedMs: 15200, bestMs: 15200, isNewBest: false })
+
+    // Faster round updates best with isNewBest: true
+    const r4 = repo.recordMatchSession(db, s1.id, 9400, T0 + 60000, T0 + 69400)
+    expect(r4).toMatchObject({ elapsedMs: 9400, bestMs: 9400, isNewBest: true })
+    expect(repo.getMatchBest(db, s1.id)).toBe(9400)
+
+    // Non-match sessions are ignored by getMatchBest
+    db.prepare('INSERT INTO sessions (set_id, mode, started_at, finished_at, score) VALUES (?, ?, ?, ?, ?)').run(
+      s1.id,
+      'test',
+      T0,
+      T0 + 1000,
+      100
+    )
+    expect(repo.getMatchBest(db, s1.id)).toBe(9400)
+
+    // Record a session on s2, verify cascade delete removes s2's sessions without touching s1
+    repo.recordMatchSession(db, s2.id, 11100, T0, T0 + 11100)
+    expect(repo.getMatchBest(db, s2.id)).toBe(11100)
+    repo.deleteSet(db, s2.id)
+    expect((db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE set_id = ?').get(s2.id) as { n: number }).n).toBe(0)
+    expect(repo.getMatchBest(db, s1.id)).toBe(9400)
+
+    // Backup/restore round-trip preserves sessions and getMatchBest
+    const zip = createBackupZip(db, dir)
+    const inspected = inspectBackupZip(zip)
+    expect(inspected.backup.data.sessions.filter((x) => x.mode === 'match')).toHaveLength(4)
+
+    // Persistence across close/reopen
+    db.close()
+    open()
+    expect(repo.getMatchBest(db, s1.id)).toBe(9400)
+
+    const dir2 = mkdtempSync(join(tmpdir(), 'fateqviz-match-restore-'))
+    const db2 = openDb(dir2)
+    try {
+      restoreBackupZip(db2, dir2, zip)
+      expect(repo.getMatchBest(db2, s1.id)).toBe(9400)
+    } finally {
+      db2.close()
+      rmSync(dir2, { recursive: true, force: true })
+    }
+  })
+
+  it('validates Match IPC arguments via callDb', () => {
+    const s = set('Valid Match', 2)
+    expect(call('getMatchBest', 99999)).toEqual({ ok: false, error: 'Set not found' })
+    expect(call('getMatchBest', 0).ok).toBe(false)
+    expect(call('getMatchBest', '1').ok).toBe(false)
+    expect(call('getMatchBest', s.id)).toEqual({ ok: true, data: null })
+
+    expect(call('recordMatchSession', 99999, 5000, T0, T0 + 5000)).toEqual({ ok: false, error: 'Set not found' })
+    expect(call('recordMatchSession', s.id, 0, T0, T0 + 100).ok).toBe(false)
+    expect(call('recordMatchSession', s.id, -100, T0, T0 + 100).ok).toBe(false)
+    expect(call('recordMatchSession', s.id, 86_400_001, T0, T0 + 100).ok).toBe(false)
+    expect(call('recordMatchSession', s.id, 12.5, T0, T0 + 100).ok).toBe(false)
+    expect(call('recordMatchSession', s.id, 5000, -1, T0).ok).toBe(false)
+    expect(call('recordMatchSession', s.id, 5000, T0 + 100, T0).ok).toBe(false)
+    expect(call('recordMatchSession', s.id, 5000, T0, 'bad').ok).toBe(false)
+
+    const ok = call('recordMatchSession', s.id, 4321, T0, T0 + 4321)
+    expect(ok).toMatchObject({
+      ok: true,
+      data: { elapsedMs: 4321, bestMs: 4321, isNewBest: true }
+    })
+    expect(call('getMatchBest', s.id)).toEqual({ ok: true, data: 4321 })
   })
 })

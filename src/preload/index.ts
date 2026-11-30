@@ -22,7 +22,10 @@ const db: DbApi = {
   toggleStar: (id) => ipcRenderer.invoke('db:toggleStar', id),
   getDueSummary: (now) => ipcRenderer.invoke('db:getDueSummary', now),
   listDueCards: (setId, now, includeNotDue) => ipcRenderer.invoke('db:listDueCards', setId, now, includeNotDue),
-  reviewCard: (cardId, rating, now) => ipcRenderer.invoke('db:reviewCard', cardId, rating, now)
+  reviewCard: (cardId, rating, now) => ipcRenderer.invoke('db:reviewCard', cardId, rating, now),
+  getMatchBest: (setId) => ipcRenderer.invoke('db:getMatchBest', setId),
+  recordMatchSession: (setId, elapsedMs, startedAt, finishedAt) =>
+    ipcRenderer.invoke('db:recordMatchSession', setId, elapsedMs, startedAt, finishedAt)
 }
 
 const backup: BackupApi = {

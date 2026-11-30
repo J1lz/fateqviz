@@ -17,6 +17,7 @@ export function SetEditor({
   onLearn,
   onTest,
   onReview,
+  onMatch,
   onBack
 }: {
   setId: number
@@ -24,6 +25,7 @@ export function SetEditor({
   onLearn: () => void
   onTest: () => void
   onReview: () => void
+  onMatch: () => void
   onBack: (folderId?: number | null) => void
 }) {
   const [set, setSet] = useState<SetWithCount | null>(null)
@@ -181,6 +183,11 @@ export function SetEditor({
     await queue.current
     onReview()
   }
+  const match = async () => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    await queue.current
+    onMatch()
+  }
   const openExport = async () => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     await queue.current
@@ -240,6 +247,15 @@ export function SetEditor({
             <span className="btn__badge" data-testid="set-due-count" data-count={setDueCount}>
               {setDueCount}
             </span>
+          </button>
+          <button
+            type="button"
+            className="btn"
+            data-testid="btn-match"
+            disabled={!set || cards.length < 2}
+            onClick={() => void match()}
+          >
+            {t.match}
           </button>
           <button
             type="button"

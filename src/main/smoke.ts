@@ -82,6 +82,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
   const learnLoaded = () => until(() => js<boolean>(`${q('learn')}?.dataset.loaded === 'true'`))
   const testLoaded = () => until(() => js<boolean>(`${q('test')}?.dataset.loaded === 'true'`))
   const reviewLoaded = () => until(() => js<boolean>(`${q('review')}?.dataset.loaded === 'true'`))
+  const matchLoaded = () => until(() => js<boolean>(`${q('match')}?.dataset.loaded === 'true'`))
   const importLoaded = () => until(() => js<boolean>(`${q('import')}?.dataset.loaded === 'true'`))
   const tile = async () => ({ title: await text('deck-title'), count: await text('deck-count'), tiles: await count('deck') })
   const tileTitles = () => js<string[]>(`[...document.querySelectorAll('[data-testid="deck-title"]')].map(e => e.textContent)`)
@@ -138,6 +139,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.learnDisabledEmpty = await js<boolean>(`${q('btn-learn')}.disabled`)
     a.testDisabledEmpty = await js<boolean>(`${q('btn-test')}.disabled`)
     a.reviewDisabledEmpty = await js<boolean>(`${q('btn-review-set')}.disabled`)
+    a.matchDisabledEmpty = await js<boolean>(`${q('btn-match')}.disabled`)
     a.exportDisabledEmpty = await js<boolean>(`${q('btn-export-set')}.disabled`)
 
     // 5 cards; Enter in the definition field adds
@@ -147,6 +149,8 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
       await focus('add-def')
       await key('Enter', '\r')
       await until(async () => (await count('card-row')) === i + 1)
+      if (i === 0) a.matchDisabledOneCard = await js<boolean>(`${q('btn-match')}.disabled`)
+      if (i === 1) a.matchEnabledTwoCards = await js<boolean>(`!${q('btn-match')}.disabled`)
     }
     a.afterAdd = await terms()
     a.addRefocused = (await activeId()) === 'add-term'
@@ -159,7 +163,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.upDisabledFirst = await js(`${row(0, 'card-up')}.disabled`)
     a.downDisabledLast = await js(`${row(TERMS.length - 1, 'card-down')}.disabled`)
     await focus('btn-back')
-    a.editorTabs = await tabs(40)
+    a.editorTabs = await tabs(42)
     win.setSize(800, 560)
     await wait(120)
     a.editorNoHorizOverflowMin = await js<boolean>('document.documentElement.scrollWidth <= window.innerWidth')
@@ -545,6 +549,84 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
 
     await click('btn-test-done')
     a.testReturnedToEditor = (await waitFor('editor')) && (await editorLoaded())
+
+    // Stage 10: Match game on Smoke set (4 cards -> 8 tiles)
+    a.matchEnabled = await js<boolean>(`!${q('btn-match')}.disabled`)
+    await click('btn-match')
+    a.matchOpened = (await waitFor('match')) && (await matchLoaded())
+    a.matchHeading = await text('match-heading')
+    a.expectedMatchHeading = S.matchHeading
+    a.matchTileCount = await count('match-tile')
+    a.matchInitialBestAttr = await js<string | null>(`${q('match-best')}?.getAttribute('data-best-ms') ?? null`)
+
+    win.setSize(800, 560)
+    await wait(120)
+    a.matchFitsMinSize = await js<boolean>(
+      `['btn-match-back','match-timer','match-best','match-board','match-hint'].every(id => { const r = document.querySelector('[data-testid="'+id+'"]')?.getBoundingClientRect(); return !!r && r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth }) && [...document.querySelectorAll('[data-testid="match-tile"]')].every(el => { const r = el.getBoundingClientRect(); return r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth }) && document.documentElement.scrollWidth <= window.innerWidth`
+    )
+    win.setSize(1000, 700)
+    await wait(120)
+
+    // Pick two mismatched tiles first -> verify wrong state with SVG icon and penalty indicator with SVG icon
+    const wrongCheck = await js<{ wrongCount: number; wrongIcons: boolean; penaltyShown: boolean; penaltyIcon: boolean }>(`new Promise((resolve) => {
+      const tiles = [...document.querySelectorAll('[data-testid="match-tile"]')]
+      const first = tiles[0]
+      const firstCardId = first.getAttribute('data-card-id')
+      const mismatch = tiles.find(t => t.getAttribute('data-card-id') !== firstCardId)
+      first.click()
+      setTimeout(() => {
+        mismatch.click()
+        setTimeout(() => {
+          const wrongTiles = [...document.querySelectorAll('[data-testid="match-tile"][data-state="wrong"]')]
+          const penalty = document.querySelector('[data-testid="match-penalty"]')
+          resolve({
+            wrongCount: wrongTiles.length,
+            wrongIcons: wrongTiles.length === 2 && wrongTiles.every(t => !!t.querySelector('svg')),
+            penaltyShown: !!penalty,
+            penaltyIcon: !!penalty?.querySelector('svg')
+          })
+        }, 40)
+      }, 30)
+    })`)
+    a.matchWrongCheck = wrongCheck
+    a.matchWrongReset = await until(
+      async () => (await js<number>(`document.querySelectorAll('[data-testid="match-tile"][data-state="wrong"]').length`)) === 0
+    )
+
+    // Match all 4 pairs
+    const pairCardIds = await js<string[]>(
+      `[...new Set([...document.querySelectorAll('[data-testid="match-tile"]')].map(t => t.getAttribute('data-card-id')))]`
+    )
+    for (const cid of pairCardIds) {
+      await js(`document.querySelector('[data-testid="match-tile"][data-card-id="${cid}"][data-kind="term"]')?.click()`)
+      await wait(30)
+      await js(`document.querySelector('[data-testid="match-tile"][data-card-id="${cid}"][data-kind="definition"]')?.click()`)
+      await wait(40)
+    }
+
+    a.matchFinished = await waitFor('match-finish')
+    a.matchFinalTime = (await text('match-final-time'))?.trim() ?? ''
+    a.matchFinishBest = (await text('match-finish-best'))?.trim() ?? ''
+    a.matchMismatches = (await text('match-mismatches'))?.trim() ?? ''
+    a.matchNewBestShown = await exists('match-new-best')
+    a.matchNewBestIcon = await js<boolean>(`!!${q('match-new-best')}?.querySelector('svg')`)
+    a.matchBestMsAfter = await js<string | null>(`${q('match-best')}?.getAttribute('data-best-ms') ?? null`)
+
+    // Verify match session persisted directly in SQLite
+    const matchDbRows = getDb()
+      .prepare("SELECT id, mode, score FROM sessions WHERE mode = 'match' ORDER BY id")
+      .all() as { id: number; mode: string; score: number }[]
+    a.matchDbCount = matchDbRows.length
+    a.matchDbScore = matchDbRows[0]?.score ?? 0
+
+    // Click Play again -> fresh round with 8 idle tiles, then Escape returns to SetEditor
+    await click('btn-match-again')
+    a.matchAgainStarted = (await waitFor('match-board')) && (await gone('match-finish'))
+    a.matchAgainIdleCount = await js<number>(
+      `document.querySelectorAll('[data-testid="match-tile"][data-state="idle"]').length`
+    )
+    await key('Escape')
+    a.matchEscapeReturned = (await waitFor('editor')) && (await editorLoaded())
 
     // Stage 8 part 1: Export Smoke set (4 cards, card 0 starred) to CSV and JSON via ExportDialog
     const smokeExportDir = join(app.getPath('userData'), 'smoke-export')
@@ -1019,6 +1101,20 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await waitFor('editor')
     await editorLoaded()
 
+    // Stage 10 persistence: open Match in launch 2 and verify persisted best time from launch 1
+    await click('btn-match')
+    b.matchReopened = (await waitFor('match')) && (await matchLoaded())
+    b.persistedMatchBestMs = await js<string | null>(`${q('match-best')}?.getAttribute('data-best-ms') ?? null`)
+    await click('btn-match-back')
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-back')
+    await homeLoaded()
+    b.matchBackToHomeOk = await exists('home')
+    await click('deck')
+    await waitFor('editor')
+    await editorLoaded()
+
     // cancel first: nothing changes, focus returns to the opener
     await focus('btn-delete-set')
     await click('btn-delete-set')
@@ -1437,6 +1533,62 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await waitFor('review-finish')
     await js('document.activeElement?.blur()')
     await shot(dir, 'stage9-review-finish.png')
+
+    // Stage 10 screenshots: Match finish screen on 2-card set "Слова" and active 12-tile Match board on Physics set
+    await click('btn-review-done')
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-match')
+    await waitFor('match')
+    await matchLoaded()
+    await wait(250)
+    const shortCardIds = await js<string[]>(
+      `[...new Set([...document.querySelectorAll('[data-testid="match-tile"]')].map(t => t.getAttribute('data-card-id')))]`
+    )
+    for (const cid of shortCardIds) {
+      await js(`document.querySelector('[data-testid="match-tile"][data-card-id="${cid}"][data-kind="term"]')?.click()`)
+      await wait(40)
+      await js(`document.querySelector('[data-testid="match-tile"][data-card-id="${cid}"][data-kind="definition"]')?.click()`)
+      await wait(50)
+    }
+    await waitFor('match-finish')
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage10-match-finish.png')
+
+    await click('btn-match-done')
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-back')
+    await homeLoaded()
+    await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.startsWith('Физика')).click()`)
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-match')
+    await waitFor('match')
+    await matchLoaded()
+    await wait(200)
+    await js(`(() => {
+      const tiles = [...document.querySelectorAll('[data-testid="match-tile"]')]
+      const ids = [...new Set(tiles.map(t => t.getAttribute('data-card-id')))]
+      if (ids.length >= 2) {
+        const firstId = ids[0]
+        const secondId = ids[1]
+        document.querySelector('[data-testid="match-tile"][data-card-id="' + firstId + '"][data-kind="term"]')?.click()
+        setTimeout(() => {
+          document.querySelector('[data-testid="match-tile"][data-card-id="' + firstId + '"][data-kind="definition"]')?.click()
+          setTimeout(() => {
+            document.querySelector('[data-testid="match-tile"][data-card-id="' + secondId + '"][data-kind="term"]')?.click()
+          }, 40)
+        }, 40)
+      }
+    })()`)
+    await until(
+      async () =>
+        (await js<number>(`document.querySelectorAll('[data-testid="match-tile"][data-state="matched"]').length`)) === 2 &&
+        (await js<number>(`document.querySelectorAll('[data-testid="match-tile"][data-state="selected"]').length`)) === 1
+    )
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage10-match-board.png')
 
     void S
     return { dir, tiles: 7 }

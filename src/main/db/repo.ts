@@ -1,5 +1,17 @@
 import type { Db } from './connection'
-import type { Card, CardState, DueCard, DueSummary, Folder, NewSetInput, ReviewCardResult, SetWithCount, SrsRating } from '../../shared/dbTypes'
+import type {
+  Card,
+  CardState,
+  DueCard,
+  DueSummary,
+  Folder,
+  MatchSessionResult,
+  NewSetInput,
+  ReviewCardResult,
+  SetWithCount,
+  SrsRating
+} from '../../shared/dbTypes'
+import { isNewBestTime } from '../../shared/match'
 import { scheduleCard } from '../../shared/srs'
 
 // Plain functions over a db handle. Inputs are assumed validated (see validate.ts); every statement is parameterized.
@@ -250,5 +262,44 @@ export function reviewCard(db: Db, cardId: number, rating: SrsRating, at: number
       .run(cardId, 'review', rating, correct, at)
 
     return { state, reviewLogId: Number(res.lastInsertRowid) }
+  })()
+}
+
+// ---- match game sessions
+export function getMatchBest(db: Db, setId: number): number | null {
+  must(db.prepare('SELECT id FROM sets WHERE id = ?').get(setId), 'Set')
+  const row = db
+    .prepare("SELECT MIN(score) AS best FROM sessions WHERE set_id = ? AND mode = 'match' AND score IS NOT NULL")
+    .get(setId) as { best: number | null } | undefined
+  return row?.best ?? null
+}
+
+export function recordMatchSession(
+  db: Db,
+  setId: number,
+  elapsedMs: number,
+  startedAt: number,
+  finishedAt: number
+): MatchSessionResult {
+  return db.transaction(() => {
+    must(db.prepare('SELECT id FROM sets WHERE id = ?').get(setId), 'Set')
+    const prevRow = db
+      .prepare("SELECT MIN(score) AS best FROM sessions WHERE set_id = ? AND mode = 'match' AND score IS NOT NULL")
+      .get(setId) as { best: number | null } | undefined
+    const previousBestMs = prevRow?.best ?? null
+
+    const res = db
+      .prepare('INSERT INTO sessions (set_id, mode, started_at, finished_at, score) VALUES (?, ?, ?, ?, ?)')
+      .run(setId, 'match', startedAt, finishedAt, elapsedMs)
+
+    const isNewBest = isNewBestTime(elapsedMs, previousBestMs)
+    const bestMs = isNewBest ? elapsedMs : previousBestMs!
+
+    return {
+      sessionId: Number(res.lastInsertRowid),
+      elapsedMs,
+      bestMs,
+      isNewBest
+    }
   })()
 }

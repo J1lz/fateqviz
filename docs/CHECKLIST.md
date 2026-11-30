@@ -158,7 +158,17 @@ Tick a box only after running the check.
 - [ ] Manual spaced-repetition review session and restart check in `npm run dev` (to verify by the user)
 
 ## Stage 10: Match game
-- [ ] 
+- [x] Pure Match game logic (`src/shared/match.ts`): `MIN_MATCH_CARDS = 2`, `MAX_MATCH_PAIRS = 6`, `MISMATCH_PENALTY_MS = 1000`, `buildMatchRound` (unique card cap at 6 pairs / 12 tiles, deterministic custom `rng`), `isMatchPair`, `isNewBestTime`, and `formatMatchTime` (EN/RU tenths of a second and `m:ss.t`) (`tests/match.test.ts`, 7 tests, executed)
+- [x] SQLite repository, input validation, and typed IPC (`getMatchBest`, `recordMatchSession`, `DB_METHODS` updated to 22) reusing `sessions` (`mode = 'match'`, `score = elapsedMs`) with no new DB migration, verified for cascade delete, reopen persistence, IPC validation, and `backup.ts` round-trip (`tests/db.test.ts`, 30 tests, executed)
+- [x] Navigation and `SetEditor` "Match" / "Подбор" button (`btn-match`) disabled when `< 2` cards, flushes write queue before opening `MatchPage`, reachable via Tab, wraps cleanly with zero horizontal overflow at `800x560` (smoke launch 1, executed)
+- [x] `MatchPage` (`src/renderer/features/study/MatchPage.tsx`, `match.css`) in 1930s `.stage` frame on flat `--color-paper`: live timer (`match-timer`), best time pill (`match-best`, `data-best-ms`), responsive grid for 4..12 tiles fitting `800x560`, matched check SVG icons keeping grid slots stable, mismatch `+1s` penalty with cross SVG icons (`match-penalty`) and token-based shake (`--dur-wrong`, off under `prefers-reduced-motion`), finish panel (`match-finish`, `match-new-best` SVG badge, `btn-match-again`, `btn-match-done`), too-few-cards panel (`match-too-few`), and `Escape` return (smoke launch 1, executed)
+- [x] End-to-end Electron smoke flow: `btn-match` disabled at 0 and 1 card, enabled at 2+; mismatch shows wrong SVG icons and `match-penalty` SVG then resets; matching all 4 pairs persists `mode = 'match'` row in SQLite, shows `match-finish` (`match-mismatches = 1`, `match-new-best` SVG), restarts cleanly via `btn-match-again`, and persists exact `data-best-ms` into Launch 2 after restart (smoke launch 1 and 2, executed)
+- [x] EN/RU string key parity, `match.css` token-only / transform-opacity motion guard, zero new npm dependencies (`package.json` and `THIRD-PARTY-NOTICES.md` unchanged), zero em dashes, zero forbidden brand names (`tests/style.test.ts`, 40 tests, executed)
+- [x] `npm run typecheck` clean, `npm test` green three runs in a row (`20 passed (20)`, `262 passed (262)`), `npm run smoke:dev` green (`failedLoads: 0`) (executed)
+- [x] Real `%APPDATA%\Fateqviz` unchanged (count, listing hash, sha256 of `fateqviz.db`) (executed)
+- [x] Screenshots written to `docs/design/screens` (`stage10-match-board.png`, `stage10-match-finish.png`) and checked alongside `stage2-editor.png` (executed)
+- [ ] Visual check of the Stage 10 screenshots (`stage10-match-board.png`, `stage10-match-finish.png`) (to verify by the user)
+- [ ] Manual Match game session and restart best-time check in `npm run dev` (to verify by the user)
 
 ## Stage 11: Images and TTS
 - [ ] 

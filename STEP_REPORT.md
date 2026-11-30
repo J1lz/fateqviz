@@ -1,3 +1,72 @@
+# Этап 10: игра «Подбор» (Match)
+
+## Что сделано
+- **Чистая логика игры «Подбор» (`src/shared/match.ts`)**:
+  - Определены константы `MIN_MATCH_CARDS = 2`, `MAX_MATCH_PAIRS = 6`, `MISMATCH_PENALTY_MS = 1000` и типы `MatchTileKind`, `MatchCardInput`, `MatchTile`, `MatchSessionResult`.
+  - Реализованы функции:
+    - `buildMatchRound(cards, maxPairs = MAX_MATCH_PAIRS, rng?)`: дедуплицирует карточки по `id`, выбирает до `maxPairs` уникальных карточек через `shuffle`, строит по 2 плитки на карточку (`term` и `definition`) и перемешивает плитки детерминированно при переданном `rng` (возвращает `[]` при числе карточек `< 2`).
+    - `isMatchPair(first, second)`: возвращает `true` только при `first.id !== second.id && first.cardId === second.cardId && first.kind !== second.kind`.
+    - `isNewBestTime(elapsedMs, previousBestMs)`: возвращает `true` при `previousBestMs === null || elapsedMs < previousBestMs`.
+    - `formatMatchTime(ms, lang)`: ограничивает отрицательные и нечисловые значения до `0` и форматирует до десятых секунды для EN и RU (`12.4 s` / `12.4 с` до 60 секунд и `1:05.2` от 60 секунд, с корректной границей округления на `59.95 с` -> `1:00.0`).
+- **Слой БД, валидация и типизированный IPC (`src/shared/dbTypes.ts`, `src/main/db/validate.ts`, `src/main/db/repo.ts`, `src/main/db/handlers.ts`, `src/preload/index.ts`)**:
+  - Новая миграция БД не добавлялась: переиспользована существующая таблица `sessions` с `mode = 'match'` и `score = elapsedMs`, поэтому резервное копирование и восстановление в `src/main/backup.ts` сохраняют рекорды автоматически.
+  - В `window.fateqviz.db` добавлены 2 узких именованных метода (`DB_METHODS` расширен с 20 до 22, все запросы параметризованы, аргументы валидируются в main):
+    - `getMatchBest(setId)`: проверяет существование набора (`NotFoundError` при отсутствии) и возвращает `MIN(score)` по `set_id = ? AND mode = 'match' AND score IS NOT NULL` (или `null`).
+    - `recordMatchSession(setId, elapsedMs, startedAt, finishedAt)`: валидирует `setId` (положительное целое, набор существует), `elapsedMs` (целое в `1..86_400_000`), `startedAt`/`finishedAt` (неотрицательные целые, `finishedAt >= startedAt`); в одной транзакции SQLite читает прошлый рекорд, вставляет запись в `sessions` и возвращает `{ sessionId, elapsedMs, bestMs, isNewBest }`.
+- **Навигация и UI игры «Подбор» (`src/renderer/App.tsx`, `src/renderer/features/sets/SetEditor.tsx`, `src/renderer/features/study/MatchPage.tsx`, `src/renderer/features/study/match.css`, `src/renderer/strings.ts`, `tests/style.test.ts`)**:
+  - В `App.tsx` добавлен экран `{ kind: 'match'; id: number }` с возвратом в `{ kind: 'editor', id }`.
+  - В `SetEditor.tsx` рядом с `btn-review-set` добавлена кнопка «Подбор» / «Match» (`btn-match`): отключена при `!set || cards.length < 2`, снимает фокус с активного поля и дожидается очереди `queue.current` перед переходом; панель кнопок переносится без горизонтальной прокрутки при `800x560`.
+  - Реализован `MatchPage.tsx` внутри 1930s рамки `.stage` на плоской бумаге `--color-paper`:
+    - Шапка: `btn-match-back`, заголовок `match-heading` со звездами и правые плашки на плоской бумаге с живым таймером (`match-timer`) и рекордом (`match-best` с атрибутом `data-best-ms`).
+    - Панель нехватки карточек (`match-too-few`) при `< 2` карточках с кнопкой возврата.
+    - Адаптивная сетка поля (`match-board`, 2x2 для 4, 3x2 для 6, 4x2 для 8, 4x3 для 10-12 плиток), полностью помещающаяся в `800x560` без обрезки и горизонтального переполнения.
+    - Плитки (`match-tile`, `data-card-id`, `data-kind`, `data-state="idle|selected|matched|wrong"`) на плоской бумаге `--color-paper` с толстой чернильной рамкой: повторный клик снимает выделение; совпавшая пара получает зеленую SVG-галочку, становится `disabled` и сохраняет ячейку сетки на месте; ошибка добавляет штраф `+1000 мс`, увеличивает счетчик ошибок, показывает красную SVG-иконку крестика на обеих плитках, индикатор `match-penalty` с SVG-иконкой и встряску `--dur-wrong` (отключается при `prefers-reduced-motion`), сбрасываясь через 450 мс или сразу по следующему клику.
+    - Живой таймер обновляется каждые 100 мс и корректно очищается при завершении и размонтировании.
+    - По завершении раунда один раз вызывается `recordMatchSession`, обновляется рекорд и открывается экран `match-finish` с итоговым временем (`match-final-time`), рекордом (`match-finish-best`), числом ошибок (`match-mismatches`), бейджем нового рекорда (`match-new-best` с SVG-звездой), кнопками «Сыграть еще» (`btn-match-again`) и «К набору» (`btn-match-done`). Клавиша `Escape` возвращает в `SetEditor`.
+  - Все строки и `aria-label` добавлены на EN и RU с паритетом ключей; `match.css` использует только токены `tokens.css` и подключен к `tests/style.test.ts`. Новые npm-зависимости не добавлялись (`package.json` и `THIRD-PARTY-NOTICES.md` без изменений).
+- **Тесты (`tests/match.test.ts`, `tests/db.test.ts`, `src/main/smoke.ts`, `tests/smoke.test.ts`)**:
+  - Добавлен новый файл `tests/match.test.ts` (7 тестов): константы, `< 2` карточек, наборы меньше и больше `MAX_MATCH_PAIRS` (ограничение до 6 пар = 12 плиток, детерминизм с `rng`), `isMatchPair`, `isNewBestTime`, `formatMatchTime` (EN/RU и граничные случаи).
+  - Расширен `tests/db.test.ts` (+2 теста, всего 30; `DB_METHODS` = 22): `getMatchBest` и `recordMatchSession` (null, первый рекорд, более медленный, равный, более быстрый, игнорирование других режимов, каскадное удаление набора, сохранение после закрытия/открытия БД, валидация IPC через `callDb` и round-trip через `createBackupZip` / `inspectBackupZip` / `restoreBackupZip`).
+
+## Как работает smoke для этапа 10 (`src/main/smoke.ts`, `tests/smoke.test.ts`)
+- В запуске 1: проверяется блокировка `btn-match` на пустом наборе (0 карт) и при 1 карте, разблокировка при 2+ картах и достижимость по `Tab` в `SetEditor`.
+- На наборе `Smoke set` (4 карты -> 8 плиток) открывается `MatchPage`, проверяется помещаемость в `800x560` (`btn-match-back`, `match-timer`, `match-best`, `match-board`, все 8 плиток, `match-hint`, нуль горизонтального переполнения).
+- Сначала выбираются две несовпадающие плитки: проверяются 2 плитки в состоянии `wrong` с SVG-иконками, индикатор `match-penalty` с SVG-иконкой и последующий автосброс состояния `wrong`.
+- Затем собираются все 4 пары: проверяется появление `match-finish`, непустые `match-final-time` и `match-finish-best`, `match-mismatches === '1'`, бейдж `match-new-best` с SVG-иконкой, ненулевой `data-best-ms` и напрямую в SQLite наличие записи `sessions` (`mode = 'match'`, `score === bestMs`).
+- Клик по `btn-match-again` запускает новый раунд (8 плиток в состоянии `idle`), нажатие `Escape` возвращает в `SetEditor`.
+- В запуске 2 (перезапуск Electron с той же временной `FATEQVIZ_DATA_DIR`): открывается `Smoke set` -> `btn-match` -> проверяется точное сохранение `data-best-ms` из запуска 1, затем чистый выход назад на главную.
+
+## Результаты тестов (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 19 passed (19)`, `Tests 251 passed (251)`, `14.41s` (`smoke.test.ts` `14232ms`).
+- `npm run typecheck`: чисто (0 ошибок).
+- Целевые unit-тесты (`npx vitest run tests/match.test.ts tests/db.test.ts tests/style.test.ts`): `Test Files 3 passed (3)`, `Tests 77 passed (77)`.
+- `npm test` три раза подряд после финальных правок (вне песочницы, т.к. в песочнице Electron выходит с кодом `2147483651`):
+  1. `Test Files 20 passed (20)`, `Tests 262 passed (262)`, `15.89s` (`smoke.test.ts` `15726ms`).
+  2. `Test Files 20 passed (20)`, `Tests 262 passed (262)`, `15.82s` (`smoke.test.ts` `15643ms`).
+  3. `Test Files 20 passed (20)`, `Tests 262 passed (262)`, `15.83s` (`smoke.test.ts` `15664ms`).
+- `npm run smoke:dev`: `smoke:dev OK {"rootChildren":1,"fateqviz":"object","failedLoads":0,"heading":"Мои наборы","tile":{"title":"Smoke set","count":"4 карты","tiles":1}}`.
+- `npm run screenshots`: успешно (`failedLoads: 0`, `tiles: 7`).
+- Аудит кода (`src/`, `tests/`): длинных тире (`\u2014`) `0`, упоминаний запрещенного бренда `0`. Файлы `package.json` и `THIRD-PARTY-NOTICES.md` не изменялись. Остаточных процессов `electron` и `node` проекта нет.
+
+## Скриншоты и визуальная проверка (`docs/design/screens`, 1000x700)
+- Сгенерированы и визуально проверены `stage10-match-board.png` и `stage10-match-finish.png`, а также перепроверен `stage2-editor.png`.
+- На `stage10-match-board.png` поле 4x3 из 12 плиток на плоской бумаге `--color-paper` ровно помещается в рамке «Подбор» с шапкой (`← К набору`, `★ ПОДБОР ★`, `0.6 с`, `★ Рекорд: --`), одна совпавшая пара отмечена зелеными рамками и круглыми SVG-галочками без сдвига сетки, одна выбранная плитка выделена акцентным бирюзовым контуром.
+- На `stage10-match-finish.png` показана рамка завершения «Все пары найдены!» с золотым бейджем «Новый рекорд!», тремя карточками статистики (`Время`, `Рекорд`, `Ошибки`) и кнопками «Сыграть еще» / «К набору». На `stage2-editor.png` кнопка «Подбор» аккуратно вписывается в ряд действий редактора без горизонтального переполнения.
+
+## Выполнено и только прочитано
+- Выполнено: `npm run typecheck`, `npx vitest run tests/match.test.ts tests/db.test.ts tests/style.test.ts`, `npm test` (база + предварительный прогон + 3 финальных прогона подряд), `npm run smoke:dev`, `npm run screenshots` с визуальной проверкой PNG, снимки `%APPDATA%\Fateqviz` до и после, проверка процессов (`Get-Process electron, node`), аудит длинных тире и бренда, `git status -s`, `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/CHECKLIST.md`, `STEP_REPORT.md`, `src/main/db/migrations.ts`, `src/main/backup.ts`, `src/shared/shuffle.ts`, `src/renderer/styles/tokens.css`, `src/renderer/styles/global.css`, `src/renderer/styles/motion.css`, `src/renderer/components/FeedbackBadge.tsx`, `src/renderer/features/sets/sets.css`, `src/renderer/features/study/ReviewPage.tsx`, `src/renderer/features/study/review.css`, `src/renderer/features/study/flashcards.css`, `scripts/screenshots.mjs`. Коммиты и git-бандлы не создавались.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `180` файлов, `LISTING_SHA256=b32d5fd14a66d5a7bb239bfef2af8f7f2ab43eedbb0752b9c85c4587d6aa4291`, `DB_SHA256=ba5616b4f4f052462bb73836bcb88d75e235577bcb4ab7e244b07c2be89947b4`.
+- `%APPDATA%\Fateqviz` после: `180` файлов, `LISTING_SHA256=b32d5fd14a66d5a7bb239bfef2af8f7f2ab43eedbb0752b9c85c4587d6aa4291`, `DB_SHA256=ba5616b4f4f052462bb73836bcb88d75e235577bcb4ab7e244b07c2be89947b4`.
+- Полностью идентичны.
+
+## Что осталось для ручной проверки
+- В `docs/CHECKLIST.md` оставлены неотмеченными визуальная проверка `stage10-match-board.png` и `stage10-match-finish.png` пользователем и ручная проверка раунда «Подбор» с сохранением рекорда после перезапуска в `npm run dev` (`to verify by the user`).
+
+---
+
 # Этап 9: интервальные повторения (FSRS)
 
 ## Что сделано

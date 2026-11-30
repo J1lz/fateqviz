@@ -60,3 +60,22 @@ export function vOptionalBool(v: unknown, what = 'flag'): boolean {
   if (v === undefined) return false
   return typeof v === 'boolean' ? v : bad(`${what} must be a boolean`)
 }
+
+export const MAX_MATCH_ELAPSED_MS = 86_400_000
+
+export function vMatchElapsedMs(v: unknown): number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 1 && v <= MAX_MATCH_ELAPSED_MS
+    ? v
+    : bad(`elapsedMs must be an integer between 1 and ${MAX_MATCH_ELAPSED_MS}`)
+}
+
+export function vTimestamp(v: unknown, what = 'timestamp'): number {
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : bad(`${what} must be a non-negative integer`)
+}
+
+export function vMatchRange(startedAt: unknown, finishedAt: unknown): { startedAt: number; finishedAt: number } {
+  const s = vTimestamp(startedAt, 'startedAt')
+  const f = vTimestamp(finishedAt, 'finishedAt')
+  if (f < s) bad('finishedAt must be greater than or equal to startedAt')
+  return { startedAt: s, finishedAt: f }
+}

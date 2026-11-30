@@ -26,7 +26,14 @@ const H: Record<string, Handler> = {
   getDueSummary: (db, [at]) => repo.getDueSummary(db, v.vOptionalTimestamp(at)),
   listDueCards: (db, [sid, at, includeNotDue]) =>
     repo.listDueCards(db, v.vOptionalNullableId(sid, 'setId'), v.vOptionalTimestamp(at), v.vOptionalBool(includeNotDue, 'includeNotDue')),
-  reviewCard: (db, [cid, rating, at]) => repo.reviewCard(db, v.vId(cid, 'cardId'), v.vRating(rating), v.vOptionalTimestamp(at))
+  reviewCard: (db, [cid, rating, at]) => repo.reviewCard(db, v.vId(cid, 'cardId'), v.vRating(rating), v.vOptionalTimestamp(at)),
+  getMatchBest: (db, [sid]) => repo.getMatchBest(db, v.vId(sid, 'setId')),
+  recordMatchSession: (db, [sid, elapsedMs, startedAt, finishedAt]) => {
+    const setId = v.vId(sid, 'setId')
+    const elapsed = v.vMatchElapsedMs(elapsedMs)
+    const range = v.vMatchRange(startedAt, finishedAt)
+    return repo.recordMatchSession(db, setId, elapsed, range.startedAt, range.finishedAt)
+  }
 }
 export const DB_METHODS = Object.keys(H)
 
