@@ -1,4 +1,4 @@
-import { LIMITS, type SrsRating } from '../../shared/dbTypes'
+import { LIMITS, type SrsRating, type StudyAnswerEntry } from '../../shared/dbTypes'
 
 export class ValidationError extends Error {}
 const bad = (m: string): never => {
@@ -78,4 +78,37 @@ export function vMatchRange(startedAt: unknown, finishedAt: unknown): { startedA
   const f = vTimestamp(finishedAt, 'finishedAt')
   if (f < s) bad('finishedAt must be greater than or equal to startedAt')
   return { startedAt: s, finishedAt: f }
+}
+
+export const MAX_STUDY_LOG_BATCH = 500
+export const MIN_STATS_DAYS = 1
+export const MAX_STATS_DAYS = 90
+export const MAX_TZ_OFFSET_MINUTES = 840
+
+export function vStudyLogEntries(v: unknown): StudyAnswerEntry[] {
+  if (!Array.isArray(v) || v.length < 1 || v.length > MAX_STUDY_LOG_BATCH) {
+    return bad(`entries must be an array of 1 to ${MAX_STUDY_LOG_BATCH} items`)
+  }
+  return v.map((item, i) => {
+    const o = obj(item, `entries[${i}]`)
+    const cardId = vId(o.cardId, `entries[${i}].cardId`)
+    const mode = o.mode === 'learn' || o.mode === 'test' ? o.mode : bad(`entries[${i}].mode must be learn or test`)
+    const correct = o.correct === 0 || o.correct === 1 ? o.correct : bad(`entries[${i}].correct must be 0 or 1`)
+    const reviewedAt = vOptionalTimestamp(o.reviewedAt, `entries[${i}].reviewedAt`)
+    return reviewedAt === undefined ? { cardId, mode, correct } : { cardId, mode, correct, reviewedAt }
+  })
+}
+
+export function vStatsDays(v: unknown): number {
+  if (v === undefined) return 14
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= MIN_STATS_DAYS && v <= MAX_STATS_DAYS
+    ? v
+    : bad(`days must be an integer between ${MIN_STATS_DAYS} and ${MAX_STATS_DAYS}`)
+}
+
+export function vTzOffsetMinutes(v: unknown): number {
+  if (v === undefined) return 0
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= -MAX_TZ_OFFSET_MINUTES && v <= MAX_TZ_OFFSET_MINUTES
+    ? v
+    : bad(`tzOffsetMinutes must be an integer between ${-MAX_TZ_OFFSET_MINUTES} and ${MAX_TZ_OFFSET_MINUTES}`)
 }

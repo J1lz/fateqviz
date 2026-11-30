@@ -214,8 +214,8 @@ describe('IPC validators (callDb)', () => {
     return (r as { error: string }).error
   }
 
-  it('exposes exactly the 22 named methods', () => {
-    expect(DB_METHODS).toHaveLength(22)
+  it('exposes exactly the 25 named methods', () => {
+    expect(DB_METHODS).toHaveLength(25)
     expect(err('constructor')).toBe('Unknown method')
     expect(err('__proto__')).toBe('Unknown method')
     expect(err('prepare', 'DROP TABLE sets')).toBe('Unknown method')
@@ -475,5 +475,234 @@ describe('match game sessions', () => {
       data: { elapsedMs: 4321, bestMs: 4321, isNewBest: true }
     })
     expect(call('getMatchBest', s.id)).toEqual({ ok: true, data: 4321 })
+  })
+})
+
+describe('stats and study logging', () => {
+  const DAY = 86_400_000
+  const T0 = Date.UTC(2026, 5, 14, 12, 0, 0) // 2026-06-14T12:00:00Z
+
+  beforeEach(() => open())
+
+  it('returns empty overview on an empty database', () => {
+    const ov = repo.getStatsOverview(db, 14, T0, 0)
+    expect(ov.totals).toEqual({
+      sets: 0,
+      cards: 0,
+      reviews: 0,
+      correctReviews: 0,
+      accuracyPercent: null,
+      byState: { new: 0, learning: 0, review: 0, relearning: 0 },
+      overallMasteryPercent: 0
+    })
+    expect(ov.sets).toEqual([])
+    expect(ov.history).toHaveLength(14)
+    expect(ov.history[0].dateKey).toBe('2026-06-01')
+    expect(ov.history[13].dateKey).toBe('2026-06-14')
+    expect(ov.history.every((b) => b.total === 0)).toBe(true)
+  })
+
+  it('aggregates Review, Learn, and Test across sets, computes mastery and card history, cascades, and survives backup/restore', () => {
+    const s1 = set('Deck Alpha', 4)
+    const s2 = set('Deck Beta', 2)
+    const sEmpty = set('Empty Deck', 0)
+    const c1 = repo.listCards(db, s1.id)
+    const c2 = repo.listCards(db, s2.id)
+
+    // SRS reviews on Deck Alpha:
+    // card 0: Easy -> state 2 (review/mastered)
+    repo.reviewCard(db, c1[0].id, 4, T0 - 2 * DAY)
+    // card 1: Easy then Again -> state 3 (relearning), lapses = 1
+    repo.reviewCard(db, c1[1].id, 4, T0 - 2 * DAY)
+    repo.reviewCard(db, c1[1].id, 1, T0 - DAY)
+    // card 2: Good -> state 1 (learning)
+    repo.reviewCard(db, c1[2].id, 3, T0 - DAY)
+    // card 3: untouched -> new
+
+    // Learn & Test logs across Deck Alpha and Deck Beta
+    const logged = repo.logStudyAnswers(db, [
+      { cardId: c1[0].id, mode: 'learn', correct: 1, reviewedAt: T0 },
+      { cardId: c1[3].id, mode: 'learn', correct: 0, reviewedAt: T0 },
+      { cardId: c2[0].id, mode: 'test', correct: 1, reviewedAt: T0 },
+      { cardId: c2[1].id, mode: 'test', correct: 1, reviewedAt: T0 }
+    ])
+    expect(logged).toEqual({ logged: 4 })
+
+    // Verify rating IS NULL for learn/test entries in review_log
+    const learnTestRows = db
+      .prepare("SELECT mode, rating, correct FROM review_log WHERE mode IN ('learn', 'test') ORDER BY id")
+      .all() as { mode: string; rating: number | null; correct: number }[]
+    expect(learnTestRows).toHaveLength(4)
+    expect(learnTestRows.every((r) => r.rating === null)).toBe(true)
+
+    const ov = repo.getStatsOverview(db, 14, T0, 0)
+    expect(ov.totals).toEqual({
+      sets: 3,
+      cards: 6,
+      reviews: 8,
+      correctReviews: 6,
+      accuracyPercent: 75,
+      byState: { new: 3, learning: 1, review: 1, relearning: 1 },
+      overallMasteryPercent: 17 // Math.round(1 / 6 * 100)
+    })
+
+    const byId = new Map(ov.sets.map((s) => [s.setId, s]))
+    expect(byId.get(s1.id)).toMatchObject({
+      setId: s1.id,
+      title: 'Deck Alpha',
+      cardCount: 4,
+      byState: { new: 1, learning: 1, review: 1, relearning: 1 },
+      masteryPercent: 25,
+      reviewCount: 6,
+      correctCount: 4,
+      accuracyPercent: 67,
+      lastReviewedAt: T0
+    })
+    expect(byId.get(s2.id)).toMatchObject({
+      setId: s2.id,
+      title: 'Deck Beta',
+      cardCount: 2,
+      byState: { new: 2, learning: 0, review: 0, relearning: 0 },
+      masteryPercent: 0,
+      reviewCount: 2,
+      correctCount: 2,
+      accuracyPercent: 100,
+      lastReviewedAt: T0
+    })
+    expect(byId.get(sEmpty.id)).toMatchObject({
+      setId: sEmpty.id,
+      cardCount: 0,
+      byState: { new: 0, learning: 0, review: 0, relearning: 0 },
+      masteryPercent: 0,
+      reviewCount: 0,
+      correctCount: 0,
+      accuracyPercent: null,
+      lastReviewedAt: null
+    })
+
+    // History buckets check: T0-2d (2 correct), T0-1d (1 wrong, 1 correct), T0 (3 correct, 1 wrong)
+    expect(ov.history[11]).toEqual({ dateKey: '2026-06-12', total: 2, correct: 2, wrong: 0 })
+    expect(ov.history[12]).toEqual({ dateKey: '2026-06-13', total: 2, correct: 1, wrong: 1 })
+    expect(ov.history[13]).toEqual({ dateKey: '2026-06-14', total: 4, correct: 3, wrong: 1 })
+
+    // Per-card history ordered by position ASC
+    const hist1 = repo.getSetCardHistory(db, s1.id)
+    expect(hist1.map((h) => h.position)).toEqual([0, 1, 2, 3])
+    expect(hist1[0]).toMatchObject({
+      cardId: c1[0].id,
+      term: 't0',
+      state: 'review',
+      lapses: 0,
+      reviewCount: 2,
+      correctCount: 2,
+      accuracyPercent: 100,
+      lastReview: T0
+    })
+    expect(hist1[1]).toMatchObject({
+      cardId: c1[1].id,
+      term: 't1',
+      state: 'relearning',
+      lapses: 1,
+      reviewCount: 2,
+      correctCount: 1,
+      accuracyPercent: 50
+    })
+    expect(hist1[2]).toMatchObject({
+      cardId: c1[2].id,
+      term: 't2',
+      state: 'learning',
+      reviewCount: 1,
+      correctCount: 1,
+      accuracyPercent: 100
+    })
+    expect(hist1[3]).toMatchObject({
+      cardId: c1[3].id,
+      term: 't3',
+      state: 'new',
+      reps: 0,
+      lapses: 0,
+      due: null,
+      reviewCount: 1,
+      correctCount: 0,
+      accuracyPercent: 0,
+      lastReview: T0
+    })
+
+    // Backup/restore round-trip preserves overview and per-card history
+    const zip = createBackupZip(db, dir)
+    const inspected = inspectBackupZip(zip)
+    expect(inspected.backup.data.review_log).toHaveLength(8)
+    expect(inspected.backup.data.card_state).toHaveLength(3)
+
+    const dir2 = mkdtempSync(join(tmpdir(), 'fateqviz-stats-restore-'))
+    const db2 = openDb(dir2)
+    try {
+      restoreBackupZip(db2, dir2, zip)
+      expect(repo.getStatsOverview(db2, 14, T0, 0)).toEqual(ov)
+      expect(repo.getSetCardHistory(db2, s1.id)).toEqual(hist1)
+    } finally {
+      db2.close()
+      rmSync(dir2, { recursive: true, force: true })
+    }
+
+    // Cascade delete on card and set updates stats accurately
+    repo.deleteCard(db, c1[0].id)
+    const afterCardDel = repo.getStatsOverview(db, 14, T0, 0)
+    expect(afterCardDel.totals.cards).toBe(5)
+    expect(afterCardDel.totals.byState.review).toBe(0)
+    expect(afterCardDel.totals.reviews).toBe(6)
+
+    repo.deleteSet(db, s2.id)
+    const afterSetDel = repo.getStatsOverview(db, 14, T0, 0)
+    expect(afterSetDel.totals.sets).toBe(2)
+    expect(afterSetDel.totals.cards).toBe(3)
+    expect(afterSetDel.totals.reviews).toBe(4)
+  })
+
+  it('validates Stats IPC arguments and rolls back logStudyAnswers on missing cardId', () => {
+    const s = set('Valid Stats', 2)
+    const [c0] = repo.listCards(db, s.id)
+
+    expect(call('logStudyAnswers', []).ok).toBe(false)
+    expect(call('logStudyAnswers', 'bad').ok).toBe(false)
+    expect(
+      call(
+        'logStudyAnswers',
+        Array.from({ length: 501 }, () => ({ cardId: c0.id, mode: 'learn', correct: 1 }))
+      ).ok
+    ).toBe(false)
+    expect(call('logStudyAnswers', [{ cardId: 0, mode: 'learn', correct: 1 }]).ok).toBe(false)
+    expect(call('logStudyAnswers', [{ cardId: c0.id, mode: 'review', correct: 1 }]).ok).toBe(false)
+    expect(call('logStudyAnswers', [{ cardId: c0.id, mode: 'learn', correct: 2 }]).ok).toBe(false)
+    expect(call('logStudyAnswers', [{ cardId: c0.id, mode: 'test', correct: 1, reviewedAt: -5 }]).ok).toBe(false)
+
+    // Missing card in batch must fail with NotFoundError and roll back earlier entries in the transaction
+    const rollbackRes = call('logStudyAnswers', [
+      { cardId: c0.id, mode: 'learn', correct: 1, reviewedAt: T0 },
+      { cardId: 99999, mode: 'learn', correct: 0, reviewedAt: T0 }
+    ])
+    expect(rollbackRes).toEqual({ ok: false, error: 'Card not found' })
+    expect((db.prepare('SELECT COUNT(*) AS n FROM review_log').get() as { n: number }).n).toBe(0)
+
+    // Valid batch succeeds
+    expect(call('logStudyAnswers', [{ cardId: c0.id, mode: 'test', correct: 1, reviewedAt: T0 }])).toEqual({
+      ok: true,
+      data: { logged: 1 }
+    })
+
+    // getStatsOverview validation
+    expect(call('getStatsOverview', 0).ok).toBe(false)
+    expect(call('getStatsOverview', 91).ok).toBe(false)
+    expect(call('getStatsOverview', 14.5).ok).toBe(false)
+    expect(call('getStatsOverview', 14, -1).ok).toBe(false)
+    expect(call('getStatsOverview', 14, T0, -841).ok).toBe(false)
+    expect(call('getStatsOverview', 14, T0, 841).ok).toBe(false)
+    expect(call('getStatsOverview', 14, T0, 420).ok).toBe(true)
+
+    // getSetCardHistory validation
+    expect(call('getSetCardHistory', 0).ok).toBe(false)
+    expect(call('getSetCardHistory', 99999)).toEqual({ ok: false, error: 'Set not found' })
+    const histRes = call('getSetCardHistory', s.id)
+    expect(histRes.ok).toBe(true)
   })
 })

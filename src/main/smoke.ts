@@ -192,6 +192,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
   const testLoaded = () => until(() => js<boolean>(`${q('test')}?.dataset.loaded === 'true'`))
   const reviewLoaded = () => until(() => js<boolean>(`${q('review')}?.dataset.loaded === 'true'`))
   const matchLoaded = () => until(() => js<boolean>(`${q('match')}?.dataset.loaded === 'true'`))
+  const statsLoaded = () => until(() => js<boolean>(`${q('stats')}?.dataset.loaded === 'true'`))
   const importLoaded = () => until(() => js<boolean>(`${q('import')}?.dataset.loaded === 'true'`))
   const tile = async () => ({ title: await text('deck-title'), count: await text('deck-count'), tiles: await count('deck') })
   const tileTitles = () => js<string[]>(`[...document.querySelectorAll('[data-testid="deck-title"]')].map(e => e.textContent)`)
@@ -219,7 +220,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await homeLoaded()
     a.emptyShown = await exists('empty')
     await js('document.activeElement?.blur()')
-    a.homeTabs = await tabs(12)
+    a.homeTabs = await tabs(14)
 
     // dialog: role, aria, focus in, trap, Escape, focus back to the opener
     await focus('btn-new-set')
@@ -249,6 +250,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.testDisabledEmpty = await js<boolean>(`${q('btn-test')}.disabled`)
     a.reviewDisabledEmpty = await js<boolean>(`${q('btn-review-set')}.disabled`)
     a.matchDisabledEmpty = await js<boolean>(`${q('btn-match')}.disabled`)
+    a.statsEnabledEmpty = await js<boolean>(`!${q('btn-set-stats')}.disabled`)
     a.exportDisabledEmpty = await js<boolean>(`${q('btn-export-set')}.disabled`)
 
     // 5 cards; Enter in the definition field adds
@@ -272,7 +274,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.upDisabledFirst = await js(`${row(0, 'card-up')}.disabled`)
     a.downDisabledLast = await js(`${row(TERMS.length - 1, 'card-down')}.disabled`)
     await focus('btn-back')
-    a.editorTabs = await tabs(52)
+    a.editorTabs = await tabs(54)
     win.setSize(800, 560)
     await wait(120)
     a.editorNoHorizOverflowMin = await js<boolean>('document.documentElement.scrollWidth <= window.innerWidth')
@@ -994,7 +996,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('pill-folder')
     await until(async () => (await count('deck')) === 2)
     await js('document.activeElement?.blur()')
-    a.folderHomeTabs = await tabs(16)
+    a.folderHomeTabs = await tabs(18)
     a.noHorizOverflow = await js('document.documentElement.scrollWidth <= window.innerWidth')
 
     // Stage 7: Import screen from folder (checks folder preselect + Escape back), then from All sets
@@ -1140,21 +1142,6 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await homeLoaded()
     await until(async () => (await count('deck')) === 4)
 
-    // Stage 8 part 3: Create full backup .zip via BackupDialog on HomePage
-    await click('btn-backup')
-    a.backupDialogOpened = await waitFor('dialog')
-    win.setSize(800, 560)
-    await wait(100)
-    a.backupDialogNoOverflowMin = await js<boolean>('document.documentElement.scrollWidth <= window.innerWidth')
-    win.setSize(1000, 700)
-    await wait(100)
-    await click('btn-backup-create')
-    a.backupCreateSuccess = await until(async () => ((await text('backup-success')) ?? '').includes('smoke-backup.zip'))
-    a.backupCreateIcon = await js<boolean>(`!!${q('backup-success')}?.querySelector('svg')`)
-    a.backupZipExists = existsSync(backupZipPath)
-    await click('btn-backup-close')
-    a.backupDialogClosed = await gone('dialog')
-
     // Stage 9: Spaced repetition (FSRS review due queue, 5 cards rated 1,2,3,4,3, SQLite verification, unlimited practice ahead)
     const dueBefore = Number((await js<string | null>(`${q('home-due-count')}?.getAttribute('data-count') ?? null`)) ?? '0')
     a.reviewDueBefore = dueBefore
@@ -1254,6 +1241,179 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('btn-back')
     await homeLoaded()
 
+    // Stage 8 part 3: Create full backup .zip via BackupDialog on HomePage (includes Learn, Test, and Review progress)
+    await click('btn-backup')
+    a.backupDialogOpened = await waitFor('dialog')
+    win.setSize(800, 560)
+    await wait(100)
+    a.backupDialogNoOverflowMin = await js<boolean>('document.documentElement.scrollWidth <= window.innerWidth')
+    win.setSize(1000, 700)
+    await wait(100)
+    await click('btn-backup-create')
+    a.backupCreateSuccess = await until(async () => ((await text('backup-success')) ?? '').includes('smoke-backup.zip'))
+    a.backupCreateIcon = await js<boolean>(`!!${q('backup-success')}?.querySelector('svg')`)
+    a.backupZipExists = existsSync(backupZipPath)
+    await click('btn-backup-close')
+    a.backupDialogClosed = await gone('dialog')
+
+    // Stage 12: Stats page from HomePage and SetEditor, verified directly against SQLite review_log & card_state
+    const dbStatsTotals = db
+      .prepare(
+        `SELECT (SELECT COUNT(*) FROM sets) AS sets,
+                (SELECT COUNT(*) FROM cards) AS cards,
+                (SELECT COUNT(*) FROM review_log) AS reviews,
+                (SELECT COALESCE(SUM(correct), 0) FROM review_log) AS correct,
+                (SELECT COUNT(*) FROM review_log WHERE mode = 'learn') AS learn_logs,
+                (SELECT COUNT(*) FROM review_log WHERE mode = 'test') AS test_logs,
+                (SELECT COUNT(*) FROM review_log WHERE mode = 'review') AS review_logs`
+      )
+      .get() as {
+      sets: number
+      cards: number
+      reviews: number
+      correct: number
+      learn_logs: number
+      test_logs: number
+      review_logs: number
+    }
+    const dbStateRow = db
+      .prepare(
+        `SELECT SUM(CASE WHEN cs.card_id IS NULL OR cs.state NOT IN (1, 2, 3) THEN 1 ELSE 0 END) AS s_new,
+                SUM(CASE WHEN cs.state = 1 THEN 1 ELSE 0 END) AS s_learning,
+                SUM(CASE WHEN cs.state = 2 THEN 1 ELSE 0 END) AS s_review,
+                SUM(CASE WHEN cs.state = 3 THEN 1 ELSE 0 END) AS s_relearning
+         FROM cards c
+         LEFT JOIN card_state cs ON cs.card_id = c.id`
+      )
+      .get() as { s_new: number; s_learning: number; s_review: number; s_relearning: number }
+    const dbSmokeRow = db
+      .prepare(
+        `SELECT COUNT(c.id) AS total,
+                SUM(CASE WHEN cs.state = 2 THEN 1 ELSE 0 END) AS mastered
+         FROM cards c
+         LEFT JOIN card_state cs ON cs.card_id = c.id
+         WHERE c.set_id = ?`
+      )
+      .get(smokeSetId!) as { total: number; mastered: number }
+    const expectedOverallMastery =
+      dbStatsTotals.cards === 0 ? 0 : Math.round((dbStateRow.s_review / dbStatsTotals.cards) * 100)
+    const expectedSmokeMastery =
+      dbSmokeRow.total === 0 ? 0 : Math.round((dbSmokeRow.mastered / dbSmokeRow.total) * 100)
+
+    a.statsDbLearnLogs = dbStatsTotals.learn_logs
+    a.statsDbTestLogs = dbStatsTotals.test_logs
+    a.statsDbReviewLogs = dbStatsTotals.review_logs
+    a.statsExpectedReviews = dbStatsTotals.reviews
+    a.statsExpectedMastery = expectedOverallMastery
+    a.statsExpectedSmokeMastery = expectedSmokeMastery
+
+    await click('btn-stats')
+    a.statsOpened = (await waitFor('stats')) && (await statsLoaded())
+    a.statsHeading = await text('stats-heading')
+    a.expectedStatsHeading = S.statsHeading
+
+    const statsUi = await js<{
+      sets: number
+      cards: number
+      reviews: number
+      mastery: number
+      accuracy: string | null
+      states: { new: number; learning: number; review: number; relearning: number }
+      stateIconsOk: boolean
+      barCount: number
+      todayBarTotal: number
+      todayBarCorrect: number
+      smokeSetMastery: number
+    }>(`(() => {
+      const sc = ${q('stats-sets-cards')}
+      const stKeys = ['new', 'learning', 'review', 'relearning']
+      const states = {}
+      let stateIconsOk = true
+      for (const k of stKeys) {
+        const el = document.querySelector('[data-testid="stats-state-' + k + '"]')
+        states[k] = Number(el?.getAttribute('data-count') ?? -1)
+        if (!el?.querySelector('svg')) stateIconsOk = false
+      }
+      const bars = [...document.querySelectorAll('[data-testid="stats-history-bar"]')]
+      const lastBar = bars[bars.length - 1]
+      const smokeRow = document.querySelector('[data-testid="stats-set-row"][data-set-id="${smokeSetId}"]')
+      return {
+        sets: Number(sc?.getAttribute('data-sets') ?? -1),
+        cards: Number(sc?.getAttribute('data-cards') ?? -1),
+        reviews: Number(${q('stats-reviews')}?.getAttribute('data-value') ?? -1),
+        mastery: Number(${q('stats-mastery')}?.getAttribute('data-value') ?? -1),
+        accuracy: ${q('stats-accuracy')}?.textContent?.trim() ?? null,
+        states,
+        stateIconsOk,
+        barCount: bars.length,
+        todayBarTotal: Number(lastBar?.getAttribute('data-total') ?? -1),
+        todayBarCorrect: Number(lastBar?.getAttribute('data-correct') ?? -1),
+        smokeSetMastery: Number(smokeRow?.querySelector('[data-testid="stats-set-mastery"]')?.getAttribute('data-value') ?? -1)
+      }
+    })()`)
+
+    a.statsMatchesDb =
+      statsUi.sets === dbStatsTotals.sets &&
+      statsUi.cards === dbStatsTotals.cards &&
+      statsUi.reviews === dbStatsTotals.reviews &&
+      statsUi.mastery === expectedOverallMastery &&
+      statsUi.accuracy === `${Math.round((dbStatsTotals.correct / dbStatsTotals.reviews) * 100)}%`
+    a.statsStatesSumMatchesCards =
+      statsUi.states.new + statsUi.states.learning + statsUi.states.review + statsUi.states.relearning ===
+        dbStatsTotals.cards &&
+      statsUi.states.new === dbStateRow.s_new &&
+      statsUi.states.learning === dbStateRow.s_learning &&
+      statsUi.states.review === dbStateRow.s_review &&
+      statsUi.states.relearning === dbStateRow.s_relearning &&
+      statsUi.stateIconsOk
+    a.statsTodayBarMatches =
+      statsUi.barCount === 14 &&
+      statsUi.todayBarTotal === dbStatsTotals.reviews &&
+      statsUi.todayBarCorrect === dbStatsTotals.correct
+    a.statsSmokeMasteryMatches = statsUi.smokeSetMastery === expectedSmokeMastery
+
+    // Expand Smoke set row and verify per-card history rows + icons
+    await js(
+      `document.querySelector('[data-testid="stats-set-row"][data-set-id="${smokeSetId}"] [data-testid="btn-set-history"]').click()`
+    )
+    a.statsCardHistoryLoaded = await until(() =>
+      js<boolean>(`${q('stats-card-history')}?.getAttribute('data-loaded') === 'true'`)
+    )
+    a.statsCardHistoryCount = await count('stats-card-row')
+    a.statsCardHistoryIconsOk = await js<boolean>(
+      `[...document.querySelectorAll('[data-testid="stats-card-row"]')].every(r => !!r.querySelector('svg'))`
+    )
+
+    // 800x560 fit + Tab reachability + Escape back to HomePage
+    win.setSize(800, 560)
+    await wait(120)
+    a.statsNoHorizOverflowMin = await js<boolean>(
+      `document.documentElement.scrollWidth <= window.innerWidth && (${q('stats')}?.scrollWidth ?? 0) <= window.innerWidth`
+    )
+    win.setSize(1000, 700)
+    await wait(120)
+
+    await focus('btn-stats-back')
+    a.statsTabs = await tabs(6)
+    await key('Escape')
+    a.statsEscapeReturnedHome = (await waitFor('home')) && (await homeLoaded())
+
+    // Open Stats from SetEditor -> pre-selects and auto-loads Smoke set card history, back returns to SetEditor
+    await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.includes(${JSON.stringify(SET_TITLE)})).click()`)
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-set-stats')
+    a.statsOpenedFromEditor = (await waitFor('stats')) && (await statsLoaded())
+    a.statsEditorPreselected = await until(() =>
+      js<boolean>(
+        `${q('stats-card-history')}?.getAttribute('data-set-id') === ${JSON.stringify(String(smokeSetId))} && ${q('stats-card-history')}?.getAttribute('data-loaded') === 'true' && document.querySelectorAll('[data-testid="stats-card-row"]').length === 4`
+      )
+    )
+    await click('btn-stats-back')
+    a.statsBackReturnedEditor = (await waitFor('editor')) && (await editorLoaded())
+    await click('btn-back')
+    await homeLoaded()
+
     return a
   }
 
@@ -1262,6 +1422,15 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await homeLoaded()
     await until(async () => (await count('deck')) === 4)
     b.persistedDueCount = Number((await js<string | null>(`${q('home-due-count')}?.getAttribute('data-count') ?? null`)) ?? '-1')
+
+    // Stage 12 persistence: confirm Stats retains review count and mastery % after restart
+    await click('btn-stats')
+    b.persistedStatsOpened = (await waitFor('stats')) && (await statsLoaded())
+    b.persistedStatsReviews = Number((await js<string | null>(`${q('stats-reviews')}?.getAttribute('data-value') ?? null`)) ?? '-1')
+    b.persistedStatsMastery = Number((await js<string | null>(`${q('stats-mastery')}?.getAttribute('data-value') ?? null`)) ?? '-1')
+    await click('btn-stats-back')
+    await waitFor('home')
+    await homeLoaded()
 
     // Stage 7 persistence: verify imported 20-card set survived restart, then delete it before stage 2/3 checks
     const impSet = (await sets()).data.find((s) => s.title === 'imported-20')
@@ -1321,7 +1490,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     b.tile = await tile()
     b.expectedTile = { title: SET_TITLE, count: cardCountLabel(4, lang), tiles: 1 }
     await js('document.activeElement?.blur()')
-    b.homeTabs = await tabs(14)
+    b.homeTabs = await tabs(16)
     await click('deck')
     b.editorOpened = (await waitFor('editor')) && (await editorLoaded())
     b.terms = await terms()
@@ -1445,6 +1614,18 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     const restoredSmoke = (await sets()).data.find((x) => x.title === SET_TITLE)
     const restoredSmokeCards = restoredSmoke ? (await cards(restoredSmoke.id)).data : []
     c.restoredSmokeCards = restoredSmokeCards.map((x) => ({ term: x.term, definition: x.definition, starred: x.starred }))
+
+    // Stage 12 restore verification: confirm restored Stats matches backed-up review_log and card_state
+    await click('btn-stats')
+    c.restoredStatsOpened = (await waitFor('stats')) && (await statsLoaded())
+    c.restoredStatsReviews = Number((await js<string | null>(`${q('stats-reviews')}?.getAttribute('data-value') ?? null`)) ?? '-1')
+    c.restoredStatsMastery = Number((await js<string | null>(`${q('stats-mastery')}?.getAttribute('data-value') ?? null`)) ?? '-1')
+    const r3Db = getDb()
+    c.restoredDbReviews = (r3Db.prepare('SELECT COUNT(*) AS n FROM review_log').get() as { n: number }).n
+    c.restoredDbCardStates = (r3Db.prepare('SELECT COUNT(*) AS n FROM card_state').get() as { n: number }).n
+    await click('btn-stats-back')
+    await waitFor('home')
+    await homeLoaded()
 
     // Verify starred === 1 and card image also render cleanly in SetEditor and Flashcards UI after clean restore
     await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.includes(${JSON.stringify(SET_TITLE)})).click()`)
@@ -1883,6 +2064,68 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     )
     await js('document.activeElement?.blur()')
     await shot(dir, 'stage11-flashcard-image-tts.png')
+
+    // Stage 12 screenshot: Stats page with realistic multi-day history, varied card states, mastery bars, and expanded card history
+    await click('btn-study-back')
+    await waitFor('editor')
+    await editorLoaded()
+    const shotDb = getDb()
+    const physicsSet = (await sets()).data.find((x) => x.title.startsWith('Физика'))
+    if (physicsSet) {
+      const pCards = (await cards(physicsSet.id)).data
+      const nowMs = Date.now()
+      const dayMs = 86_400_000
+      const upsertState = shotDb.prepare(
+        `INSERT INTO card_state (card_id, due, stability, difficulty, reps, lapses, state, last_review)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(card_id) DO UPDATE SET due=excluded.due, stability=excluded.stability, difficulty=excluded.difficulty, reps=excluded.reps, lapses=excluded.lapses, state=excluded.state, last_review=excluded.last_review`
+      )
+      // 5 mastered (review), 3 learning, 2 relearning, 2 new on Physics set
+      for (let i = 0; i < Math.min(5, pCards.length); i++) {
+        upsertState.run(pCards[i].id, nowMs + (i + 3) * dayMs, 12, 4.5, 4, 0, 2, nowMs - dayMs)
+      }
+      for (let i = 5; i < Math.min(8, pCards.length); i++) {
+        upsertState.run(pCards[i].id, nowMs + 600_000, 1.5, 5.5, 2, 0, 1, nowMs - 2 * dayMs)
+      }
+      for (let i = 8; i < Math.min(10, pCards.length); i++) {
+        upsertState.run(pCards[i].id, nowMs + 300_000, 0.8, 7.2, 3, 2, 3, nowMs - dayMs)
+      }
+      // Spread realistic past study history across previous days
+      const addLog = shotDb.prepare(
+        'INSERT INTO review_log (card_id, mode, rating, correct, reviewed_at) VALUES (?, ?, ?, ?, ?)'
+      )
+      const dayActivity: [number, number, number][] = [
+        [12, 6, 1],
+        [10, 9, 2],
+        [8, 5, 0],
+        [6, 11, 3],
+        [5, 7, 1],
+        [3, 14, 2],
+        [2, 8, 1],
+        [1, 10, 2]
+      ]
+      for (const [daysAgo, okCount, badCount] of dayActivity) {
+        const ts = nowMs - daysAgo * dayMs
+        for (let k = 0; k < okCount; k++) {
+          const cid = pCards[k % pCards.length].id
+          addLog.run(cid, 'review', 3, 1, ts + k * 1000)
+        }
+        for (let k = 0; k < badCount; k++) {
+          const cid = pCards[(k + 8) % pCards.length].id
+          addLog.run(cid, 'learn', null, 0, ts + (okCount + k) * 1000)
+        }
+      }
+    }
+    await click('btn-set-stats')
+    await waitFor('stats')
+    await statsLoaded()
+    await until(() =>
+      js<boolean>(
+        `${q('stats-card-history')}?.getAttribute('data-loaded') === 'true' && document.querySelectorAll('[data-testid="stats-card-row"]').length >= 4`
+      )
+    )
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage12-stats.png')
 
     void S
     return { dir, tiles: 7 }

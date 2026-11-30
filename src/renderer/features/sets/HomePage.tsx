@@ -17,13 +17,15 @@ export function HomePage({
   onFilter,
   onOpen,
   onImport,
-  onReview
+  onReview,
+  onStats
 }: {
   filter: Filter
   onFilter: (f: Filter) => void
   onOpen: (id: number) => void
   onImport: (folderId: number | null) => void
   onReview: () => void
+  onStats: () => void
 }) {
   const [sets, setSets] = useState<SetWithCount[] | null>(null)
   const [folders, setFolders] = useState<Folder[] | null>(null)
@@ -107,6 +109,14 @@ export function HomePage({
               >
                 {dueSummary?.totalDue ?? 0}
               </span>
+            </button>
+            <button
+              type="button"
+              className="btn"
+              data-testid="btn-stats"
+              onClick={onStats}
+            >
+              {t.statsBtn}
             </button>
             <button
               type="button"

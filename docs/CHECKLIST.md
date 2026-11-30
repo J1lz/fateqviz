@@ -184,7 +184,17 @@ Tick a box only after running the check.
 - [ ] Manual image attach/replace/remove and Windows TTS voice check (EN/RU) in `npm run dev` (to verify by the user)
 
 ## Stage 12: Stats
-- [ ] 
+- [x] Pure stats helpers (`src/shared/stats.ts`): consistent FSRS state mapping (`new`, `learning`, `review`, `relearning` with fallback to `new`), `computeMasteryPercent`, `computeAccuracyPercent`, timezone-offset `localDateKey`, contiguous `buildHistoryBuckets` ignoring out-of-window rows, and `formatShortDayLabel` EN/RU (`tests/stats.test.ts`, 8 tests, executed)
+- [x] SQLite repository, validation, and typed IPC (`logStudyAnswers`, `getStatsOverview`, `getSetCardHistory`, `DB_METHODS` updated to 25) reusing migration 1 (`review_log`, `card_state`) with grouped SQL queries (no N+1), transactional rollback on missing `cardId`, cascade delete handling, and `backup.ts` round-trip (`tests/db.test.ts`, 33 tests, executed)
+- [x] Study activity logging wired from `LearnPage` (each MCQ and written answer, `mode = 'learn'`, `rating = NULL`) and `TestPage` (batched graded items on submit, `mode = 'test'`, `rating = NULL`) without altering Learn/Test UX (smoke launch 1, executed)
+- [x] Navigation and `StatsPage` (`src/renderer/features/stats/StatsPage.tsx`, `stats.css`, `App.tsx`, `HomePage.tsx`, `SetEditor.tsx`): `btn-stats` on HomePage and `btn-set-stats` on SetEditor (disabled only when `!set`, flushes write queue); 1930s `.stage` poster frame on flat `--color-paper` with KPI summary strip, 4 card-state tiles with SVG icons and segmented bar, 14-day pure CSS/SVG stacked history bars (and empty state), per-set mastery list with progress bars and expandable per-card history (auto-loaded when opened from SetEditor), friendly 0-set empty state, Escape/Back return, Tab reachability, and zero horizontal overflow at `800x560` (smoke launch 1, executed)
+- [x] End-to-end Electron smoke flow across 3 launches: Launch 1 verifies Learn (`9`), Test (`8`), and Review (`5`) rows (`22` total) match `StatsPage` KPIs, state counts sum to total cards, today's history bar, per-set mastery %, expanded per-card history rows + icons, `800x560` fit, `Escape` return, and `SetEditor` pre-selected card history; Launch 2 verifies Stats review count and mastery % persist across restart; Launch 3 verifies restored backup matches backed-up `review_log` and `card_state` (smoke launch 1, 2, 3, executed)
+- [x] EN/RU string key parity, `stats.css` token-only / transform-opacity motion guard, zero new npm dependencies (`package.json` and `THIRD-PARTY-NOTICES.md` unchanged), zero em dashes, zero forbidden brand names (`tests/style.test.ts`, 42 tests, executed)
+- [x] `npm run typecheck` clean, `npm test` green three runs in a row (`23 passed (23)`, `292 passed (292)`), `npm run smoke:dev` green (`failedLoads: 0`) (executed)
+- [x] Real `%APPDATA%\Fateqviz` unchanged (count, listing hash, sha256 of `fateqviz.db`) (executed)
+- [x] Screenshot written to `docs/design/screens/stage12-stats.png` and visually inspected alongside `stage2-home.png` and `stage2-editor.png` (executed)
+- [ ] Visual check of `stage12-stats.png`, `stage2-home.png`, and `stage2-editor.png` (to verify by the user)
+- [ ] Manual study activity and Stats check in `npm run dev` (to verify by the user)
 
 ## Stage 13: Settings and i18n
 - [ ] 

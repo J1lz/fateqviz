@@ -1,8 +1,34 @@
 // Types shared by main, preload and renderer. Timestamps are unix milliseconds.
 import type { MatchSessionResult } from './match'
 import type { CardState, SrsRating } from './srs'
+import type {
+  CardHistoryRow,
+  CardStateCounts,
+  CardStateKey,
+  HistoryDayBucket,
+  LogStudyAnswersResult,
+  SetStatsRow,
+  StatsOverview,
+  StatsTotals,
+  StudyAnswerEntry,
+  StudyLogMode
+} from './stats'
 
-export type { CardState, MatchSessionResult, SrsRating }
+export type {
+  CardHistoryRow,
+  CardState,
+  CardStateCounts,
+  CardStateKey,
+  HistoryDayBucket,
+  LogStudyAnswersResult,
+  MatchSessionResult,
+  SetStatsRow,
+  SrsRating,
+  StatsOverview,
+  StatsTotals,
+  StudyAnswerEntry,
+  StudyLogMode
+}
 
 export interface Folder {
   id: number
@@ -142,4 +168,7 @@ export interface DbApi {
   reviewCard(cardId: number, rating: SrsRating, now?: number): Promise<Result<ReviewCardResult>>
   getMatchBest(setId: number): Promise<Result<number | null>>
   recordMatchSession(setId: number, elapsedMs: number, startedAt: number, finishedAt: number): Promise<Result<MatchSessionResult>>
+  logStudyAnswers(entries: StudyAnswerEntry[]): Promise<Result<LogStudyAnswersResult>>
+  getStatsOverview(days?: number, now?: number, tzOffsetMinutes?: number): Promise<Result<StatsOverview>>
+  getSetCardHistory(setId: number): Promise<Result<CardHistoryRow[]>>
 }

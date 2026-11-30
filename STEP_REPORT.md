@@ -1,3 +1,69 @@
+# Этап 12: статистика обучения (Stats)
+
+## Что сделано
+- **Чистая логика статистики (`src/shared/stats.ts`)**:
+  - Определены типы `CardStateKey`, `StudyLogMode`, `StudyAnswerEntry`, `LogStudyAnswersResult`, `CardStateCounts`, `HistoryDayBucket`, `SetStatsRow`, `StatsTotals`, `StatsOverview`, `CardHistoryRow`, `HistoryLogRow`.
+  - Реализовано отображение `mapCardState` согласованно с `src/shared/srs.ts`: отсутствие записи или `0` -> `'new'`, `1` -> `'learning'`, `2` -> `'review'` (освоенные), `3` -> `'relearning'`, любое неожиданное значение -> `'new'`.
+  - Реализованы чистые детерминированные помощники: `computeMasteryPercent` (`0` при 0 карточек, округление и ограничение `0..100`), `computeAccuracyPercent` (`null` при `total <= 0`, ограничение `0..100`), `localDateKey(timestampMs, tzOffsetMinutes)` без зависимости от часового пояса ОС, `buildHistoryBuckets(rows, nowMs, days = 14, tzOffsetMinutes = 0)` (ровно `days` смежных календарных дней с игнорированием записей вне окна) и `formatShortDayLabel` (`DD.MM` для RU, `MM/DD` для EN).
+- **Слой БД, валидация и типизированный IPC (`src/shared/dbTypes.ts`, `src/main/db/validate.ts`, `src/main/db/repo.ts`, `src/main/db/handlers.ts`, `src/preload/index.ts`)**:
+  - Новая миграция БД не добавлялась (`MIGRATIONS` остался версии 1) и новые npm-зависимости не добавлялись (`package.json` и `THIRD-PARTY-NOTICES.md` не изменялись).
+  - В `window.fateqviz.db` добавлены 3 узких именованных метода (`DB_METHODS` расширен с 22 до 25, все SQL параметризованы, аргументы валидируются в main, без N+1 запросов):
+    - `logStudyAnswers(entries)`: валидирует массив из `1..500` записей `{ cardId, mode: 'learn' | 'test', correct: 0 | 1, reviewedAt? }`; в одной транзакции SQLite проверяет существование каждой карточки (при отсутствии выбрасывает `NotFoundError` и откатывает всю транзакцию) и вставляет строки в `review_log` с `rating = NULL`. Возвращает `{ logged }`.
+    - `getStatsOverview(days?, now?, tzOffsetMinutes?)`: валидирует `days` (`1..90`, по умолчанию `14`), `now` (неотрицательное целое), `tzOffsetMinutes` (`-840..840`, по умолчанию `0`); тремя сгруппированными SQL-запросами собирает `{ totals, sets, history }`.
+    - `getSetCardHistory(setId)`: проверяет существование набора (`NotFoundError`) и одним сгруппированным запросом (`cards` LEFT JOIN `card_state` LEFT JOIN агрегированный `review_log`) возвращает историю карточек по `position ASC`.
+- **Логирование ответов из Learn и Test (`src/renderer/features/study/LearnPage.tsx`, `src/renderer/features/study/TestPage.tsx`)**:
+  - В `LearnPage` каждый ответ MCQ и письменного вопроса логируется через `window.fateqviz.db.logStudyAnswers([{ cardId, mode: 'learn', correct }])` с `callApi` (с защитой от повторных вызовов через `stateRef`, не меняя UX).
+  - В `TestPage` при отправке теста и завершении проверки все оцененные ответы один раз отправляются пакетом через `window.fateqviz.db.logStudyAnswers(entries)` (`mode: 'test'`) с `callApi` без изменения UX теста.
+- **Навигация и экран статистики (`src/renderer/App.tsx`, `src/renderer/features/sets/HomePage.tsx`, `src/renderer/features/sets/SetEditor.tsx`, `src/renderer/features/stats/StatsPage.tsx`, `src/renderer/features/stats/stats.css`, `src/renderer/strings.ts`, `tests/style.test.ts`)**:
+  - В `App.tsx` добавлен маршрут `{ kind: 'stats'; setId: number | null; returnTo: 'home' | 'editor' }`.
+  - На `HomePage` добавлена кнопка «Статистика» / «Stats» (`btn-stats`) в `.stage__actions`; в `SetEditor` добавлена кнопка `btn-set-stats` в `.page__actions` (отключена только при `!set`, сбрасывает фокус и дожидается `queue.current` перед переходом). Оба ряда кнопок переносятся с нулевым горизонтальным переполнением при `800x560`.
+  - Реализована `StatsPage` в рамке-афише `.stage` на плоской бумаге `--color-paper` с возвратом по `btn-stats-back` и `Escape`:
+    - Полоса сводных KPI (`stats-summary`): наборы/карты (`stats-sets-cards`), общее освоение (`stats-mastery`), всего ответов (`stats-reviews`), точность (`stats-accuracy`, показывает `--` при 0 ответов).
+    - Блок карточек по статусам (`stats-states`): 4 плитки на плоской бумаге (`stats-state-new`, `stats-state-learning`, `stats-state-review`, `stats-state-relearning`) с оригинальными SVG-иконками и сегментированной полосой из токенов.
+    - График активности за 14 дней (`stats-history-chart`): вертикальные составные столбцы (верно/ошибки) на чистом CSS/SVG (`stats-history-bar` с `data-date`, `data-total`, `data-correct`), легендой с SVG-иконками, подписями дат и понятным пустым состоянием (`stats-history-empty`).
+    - Список наборов (`stats-sets`): строки `stats-set-row` с процентом освоения (`stats-set-mastery`), плоским прогресс-баром, счетчиками статусов и кнопкой `btn-set-history`, раскрывающей таблицу истории карточек (`stats-card-history`, строки `stats-card-row` с термином, бейджем статуса с SVG-иконкой, числом ответов, точностью и срывами). При открытии из `SetEditor` нужный набор автоматически раскрывается и подгружается.
+    - Дружелюбное пустое состояние (`stats-empty`) при 0 наборов.
+  - Все строки и `aria-label` добавлены на EN и RU с паритетом ключей; `stats.css` использует только токены `tokens.css` (без raw hex и с переходами только `transform`/`opacity` через `--dur-*`) и подключен к `tests/style.test.ts`.
+- **Тесты (`tests/stats.test.ts`, `tests/db.test.ts`, `src/main/smoke.ts`, `tests/smoke.test.ts`)**:
+  - Добавлен `tests/stats.test.ts` (8 тестов): `mapCardState`, `computeMasteryPercent`, `computeAccuracyPercent`, `localDateKey`, `buildHistoryBuckets` (пустой, многодневный, вне окна, границы часовых поясов) и `formatShortDayLabel` (EN/RU).
+  - Расширен `tests/db.test.ts` (+3 теста, всего 33; проверка `DB_METHODS` обновлена до 25): пустая БД, сгруппированная агрегация Review + Learn + Test по нескольким наборам, `rating IS NULL` для learn/test, история карточек, валидация IPC и откат транзакции при несуществующем `cardId`, каскадное удаление карточки/набора и round-trip резервного копирования/восстановления.
+
+## Как работает smoke для этапа 12 (`src/main/smoke.ts`, `tests/smoke.test.ts`)
+- В запуске 1: после прохождения Learn (9 ответов), Test (4 + 4 = 8 ответов) и Review (5 ответов, 1 карточка освоена на Easy) и создания полной резервной копии на `HomePage` открывается `StatsPage` через `btn-stats`. Проверяется точное совпадение `stats-summary` и `stats-reviews` (`22`) с прямым запросом к SQLite `review_log`, совпадение всех 4 плиток `stats-states` (в сумме равных числу карточек `24`, у каждой есть SVG), совпадение сегодняшнего столбца в 14-дневном графике, совпадение освоения `Smoke set` с `card_state`, раскрытие `Smoke set` с 4 строками `stats-card-row` и SVG-иконками, отсутствие горизонтального переполнения при `800x560`, достижимость `btn-set-history` по `Tab` и возврат на `HomePage` по `Escape`. Затем открывается `StatsPage` из `SetEditor` (`btn-set-stats`): проверяется автовыбор и автозагрузка `stats-card-history` для `Smoke set` и возврат в `SetEditor` по `btn-stats-back`.
+- В запуске 2 (перезапуск Electron в той же temp-папке `FATEQVIZ_DATA_DIR`): открывается `StatsPage` с `HomePage` и подтверждается сохранение точного числа ответов (`22`) и процента освоения после перезапуска.
+- В запуске 3 (восстановление бэкапа из запуска 1 в чистую temp-папку `FATEQVIZ_DATA_DIR`): после восстановления открывается `StatsPage` и подтверждается точное совпадение числа ответов (`22`), процента освоения, а также записей `review_log` (`22`) и `card_state` (`5`) в восстановленной БД.
+
+## Результаты тестов (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 22 passed (22)`, `Tests 279 passed (279)`, `18.43s` (`smoke.test.ts` `18261ms`).
+- `npm run typecheck`: чисто (0 ошибок).
+- Целевые unit-тесты (`npx vitest run tests/stats.test.ts tests/db.test.ts tests/style.test.ts`): `Test Files 3 passed (3)`, `Tests 83 passed (83)`.
+- `npm test` три раза подряд после финальных правок (вне песочницы, т.к. в песочнице Electron выходит с кодом `2147483651`):
+  1. `Test Files 23 passed (23)`, `Tests 292 passed (292)`, `19.88s` (`smoke.test.ts` `19685ms`).
+  2. `Test Files 23 passed (23)`, `Tests 292 passed (292)`, `19.92s` (`smoke.test.ts` `19751ms`).
+  3. `Test Files 23 passed (23)`, `Tests 292 passed (292)`, `19.99s` (`smoke.test.ts` `19822ms`).
+- `npm run smoke:dev`: `smoke:dev OK {"rootChildren":1,"fateqviz":"object","failedLoads":0,"heading":"Мои наборы","tile":{"title":"Smoke set","count":"4 карты","tiles":1}}`.
+- `npm run screenshots`: успешно (`failedLoads: 0`, `tiles: 7`).
+- Аудит кода (`src/`, `tests/`, `docs/CHECKLIST.md`): длинных тире (`\u2014`) `0`, упоминаний запрещенного бренда в `src/` и `tests/` `0`. Файлы `package.json` и `THIRD-PARTY-NOTICES.md` не изменялись. Остаточных процессов `electron` и `node` проекта нет. Коммиты и git-бандлы не создавались.
+
+## Скриншоты и визуальная проверка (`docs/design/screens`, 1000x700)
+- Сгенерирован и визуально проверен `stage12-stats.png`, а также перепроверены `stage2-home.png` и `stage2-editor.png`.
+- На `stage12-stats.png` в 1930s-рамке «Статистика» на плоской бумаге `--color-paper` одновременно и без обрезки видны все 5 зон: 4 KPI-карточки (`7 / 161`, `4%`, `112`, `87%`), плитки 4 статусов с SVG-иконками и сегментированной полосой, 14-дневный столбчатый график активности (верно/ошибки с подписями над столбцами и датами `DD.MM`), блок прогресса по наборам (`Физика: подготовка к зачету`, `42%`) и раскрытая таблица истории карточек с бейджем статуса и SVG-иконкой.
+- На `stage2-home.png` все 5 кнопок (включая «Статистика») ровно помещаются в один ряд; на `stage2-editor.png` кнопка «Статистика» вписывается в верхний ряд без горизонтального переполнения.
+
+## Выполнено и только прочитано
+- Выполнено: `npm run typecheck`, целевые unit-тесты (`stats.test.ts`, `db.test.ts`, `style.test.ts`), `npm test` (база + 3 финальных прогона подряд), `npm run smoke:dev`, `npm run screenshots` с визуальной проверкой PNG, снимки `%APPDATA%\Fateqviz` до и после, проверка процессов (`Get-Process electron, node`), аудит длинных тире и бренда, `git status -s`, `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/CHECKLIST.md`, `STEP_REPORT.md`, `src/main/db/migrations.ts`, `src/main/db/ipc.ts`, `src/main/backup.ts`, `src/shared/srs.ts`, `src/shared/learn.ts`, `src/shared/testgen.ts`, `src/shared/plural.ts`, `src/renderer/global.d.ts`, `src/renderer/styles/tokens.css`, `src/renderer/styles/global.css`, `src/renderer/features/sets/sets.css`, `src/renderer/features/study/flashcards.css`, `src/renderer/features/study/review.css`, `scripts/screenshots.mjs`.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `180` файлов, `LIST_HASH=e349850a5aa8d1c06065b5fad356592c96cbcfe4284ea68413c65419643b0924`, `DB_HASH=ba5616b4f4f052462bb73836bcb88d75e235577bcb4ab7e244b07c2be89947b4`.
+- `%APPDATA%\Fateqviz` после: `180` файлов, `LIST_HASH=e349850a5aa8d1c06065b5fad356592c96cbcfe4284ea68413c65419643b0924`, `DB_HASH=ba5616b4f4f052462bb73836bcb88d75e235577bcb4ab7e244b07c2be89947b4`.
+- Полностью идентичны.
+
+## Что осталось для ручной проверки
+- В `docs/CHECKLIST.md` оставлены неотмеченными визуальная проверка `stage12-stats.png`, `stage2-home.png` и `stage2-editor.png` пользователем и ручная проверка активности и страницы «Статистика» в `npm run dev` (`to verify by the user`).
+
+---
+
 # Этап 11: изображения на карточках и озвучивание (TTS)
 
 ## Что сделано

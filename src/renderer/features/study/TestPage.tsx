@@ -150,7 +150,7 @@ export function TestPage({ setId, onBack }: { setId: number; onBack: () => void 
   }, [])
 
   const submitTest = useCallback(() => {
-    if (!test) return
+    if (!test || result) return
     const graded = gradeTest(test, answers, {
       trueLabel: t.testTrue,
       falseLabel: t.testFalse,
@@ -158,7 +158,19 @@ export function TestPage({ setId, onBack }: { setId: number; onBack: () => void 
     })
     setResult(graded)
     scrollRef.current?.scrollTo({ top: 0 })
-  }, [test, answers])
+    if (graded.items.length > 0) {
+      const reviewedAt = Date.now()
+      const entries = graded.items.map((item) => ({
+        cardId: item.card.id,
+        mode: 'test' as const,
+        correct: (item.correct ? 1 : 0) as 0 | 1,
+        reviewedAt
+      }))
+      for (let i = 0; i < entries.length; i += 500) {
+        void callApi(window.fateqviz.db.logStudyAnswers(entries.slice(i, i + 500)))
+      }
+    }
+  }, [test, result, answers])
 
   const resetToConfig = useCallback(() => {
     setTest(null)

@@ -9,6 +9,7 @@ import { LearnPage } from './features/study/LearnPage'
 import { MatchPage } from './features/study/MatchPage'
 import { ReviewPage } from './features/study/ReviewPage'
 import { TestPage } from './features/study/TestPage'
+import { StatsPage } from './features/stats/StatsPage'
 
 type View =
   | { kind: 'home' }
@@ -19,6 +20,7 @@ type View =
   | { kind: 'test'; id: number }
   | { kind: 'review'; setId: number | null; returnTo: 'home' | 'editor' }
   | { kind: 'match'; id: number }
+  | { kind: 'stats'; setId: number | null; returnTo: 'home' | 'editor' }
 
 export function App() {
   const [view, setView] = useState<View>({ kind: 'home' })
@@ -35,6 +37,7 @@ export function App() {
             onOpen={(id) => setView({ kind: 'editor', id })}
             onImport={(folderId) => setView({ kind: 'import', folderId })}
             onReview={() => setView({ kind: 'review', setId: null, returnTo: 'home' })}
+            onStats={() => setView({ kind: 'stats', setId: null, returnTo: 'home' })}
           />
         ) : view.kind === 'import' ? (
           <ImportPage
@@ -75,6 +78,15 @@ export function App() {
             setId={view.id}
             onBack={() => setView({ kind: 'editor', id: view.id })}
           />
+        ) : view.kind === 'stats' ? (
+          <StatsPage
+            key={`stats-${view.setId ?? 'all'}-${view.returnTo}`}
+            initialSetId={view.setId}
+            returnTo={view.returnTo}
+            onBack={() =>
+              setView(view.returnTo === 'editor' && view.setId !== null ? { kind: 'editor', id: view.setId } : { kind: 'home' })
+            }
+          />
         ) : (
           // Home and editor remount on return, so lists, due counts and card stars are always fresh.
           <SetEditor
@@ -85,6 +97,7 @@ export function App() {
             onTest={() => setView({ kind: 'test', id: view.id })}
             onReview={() => setView({ kind: 'review', setId: view.id, returnTo: 'editor' })}
             onMatch={() => setView({ kind: 'match', id: view.id })}
+            onStats={() => setView({ kind: 'stats', setId: view.id, returnTo: 'editor' })}
             onBack={(folderId) => {
               if (folderId !== undefined) setFilter((f) => filterAfterEditor(f, folderId))
               setView({ kind: 'home' })

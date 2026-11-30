@@ -114,6 +114,7 @@ describe('CSS tokens and Stage 4a motion guards', () => {
     'src/renderer/features/study/test.css',
     'src/renderer/features/study/review.css',
     'src/renderer/features/study/match.css',
+    'src/renderer/features/stats/stats.css',
     'src/renderer/features/import/import.css',
     'src/renderer/features/import/exportBackup.css'
   ]

@@ -25,7 +25,11 @@ const db: DbApi = {
   reviewCard: (cardId, rating, now) => ipcRenderer.invoke('db:reviewCard', cardId, rating, now),
   getMatchBest: (setId) => ipcRenderer.invoke('db:getMatchBest', setId),
   recordMatchSession: (setId, elapsedMs, startedAt, finishedAt) =>
-    ipcRenderer.invoke('db:recordMatchSession', setId, elapsedMs, startedAt, finishedAt)
+    ipcRenderer.invoke('db:recordMatchSession', setId, elapsedMs, startedAt, finishedAt),
+  logStudyAnswers: (entries) => ipcRenderer.invoke('db:logStudyAnswers', entries),
+  getStatsOverview: (days, now, tzOffsetMinutes) =>
+    ipcRenderer.invoke('db:getStatsOverview', days, now, tzOffsetMinutes),
+  getSetCardHistory: (setId) => ipcRenderer.invoke('db:getSetCardHistory', setId)
 }
 
 const backup: BackupApi = {

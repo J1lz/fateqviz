@@ -18,6 +18,7 @@ export function SetEditor({
   onTest,
   onReview,
   onMatch,
+  onStats,
   onBack
 }: {
   setId: number
@@ -26,6 +27,7 @@ export function SetEditor({
   onTest: () => void
   onReview: () => void
   onMatch: () => void
+  onStats: () => void
   onBack: (folderId?: number | null) => void
 }) {
   const [set, setSet] = useState<SetWithCount | null>(null)
@@ -217,6 +219,11 @@ export function SetEditor({
     await queue.current
     onMatch()
   }
+  const openStats = async () => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    await queue.current
+    onStats()
+  }
   const openExport = async () => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     await queue.current
@@ -285,6 +292,15 @@ export function SetEditor({
             onClick={() => void match()}
           >
             {t.match}
+          </button>
+          <button
+            type="button"
+            className="btn"
+            data-testid="btn-set-stats"
+            disabled={!set}
+            onClick={() => void openStats()}
+          >
+            {t.statsBtn}
           </button>
           <button
             type="button"

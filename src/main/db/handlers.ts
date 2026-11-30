@@ -33,7 +33,16 @@ const H: Record<string, Handler> = {
     const elapsed = v.vMatchElapsedMs(elapsedMs)
     const range = v.vMatchRange(startedAt, finishedAt)
     return repo.recordMatchSession(db, setId, elapsed, range.startedAt, range.finishedAt)
-  }
+  },
+  logStudyAnswers: (db, [entries]) => repo.logStudyAnswers(db, v.vStudyLogEntries(entries)),
+  getStatsOverview: (db, [days, at, tzOffsetMinutes]) =>
+    repo.getStatsOverview(
+      db,
+      v.vStatsDays(days),
+      v.vOptionalTimestamp(at),
+      v.vTzOffsetMinutes(tzOffsetMinutes)
+    ),
+  getSetCardHistory: (db, [sid]) => repo.getSetCardHistory(db, v.vId(sid, 'setId'))
 }
 export const DB_METHODS = Object.keys(H)
 

@@ -63,6 +63,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   // scenario A
   const s = a.scenario
   expect(s.emptyShown).toBe(true)
+  expect(s.homeTabs).toContain('btn-stats')
   expect(s.homeTabs).toContain('btn-backup')
   expect(s.homeTabs).toContain('btn-import')
   expect(s.homeTabs).toContain('btn-new-set')
@@ -84,6 +85,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(s.matchDisabledEmpty).toBe(true)
   expect(s.matchDisabledOneCard).toBe(true)
   expect(s.matchEnabledTwoCards).toBe(true)
+  expect(s.statsEnabledEmpty).toBe(true)
   expect(s.exportDisabledEmpty).toBe(true)
   expect(s.afterAdd).toEqual(['T1', 'T2', 'T3', 'T4', 'T5'])
   expect(s.addRefocused).toBe(true)
@@ -92,7 +94,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(s.namesOk).toBe(true)
   expect(s.upDisabledFirst).toBe(true)
   expect(s.downDisabledLast).toBe(true)
-  for (const id of ['btn-study', 'btn-learn', 'btn-test', 'btn-review-set', 'btn-match', 'btn-export-set', 'btn-delete-set', 'set-title-input', 'set-desc-input', 'set-folder-select', 'card-term', 'card-add-image', 'card-delete', 'add-term', 'add-submit']) expect(s.editorTabs, id).toContain(id)
+  for (const id of ['btn-study', 'btn-learn', 'btn-test', 'btn-review-set', 'btn-match', 'btn-set-stats', 'btn-export-set', 'btn-delete-set', 'set-title-input', 'set-desc-input', 'set-folder-select', 'card-term', 'card-add-image', 'card-delete', 'add-term', 'add-submit']) expect(s.editorTabs, id).toContain(id)
   expect(s.editorNoHorizOverflowMin).toBe(true)
   expect(s.editStored).toBe(true)
   expect(s.emptyCardError).toBe(true)
@@ -276,7 +278,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(s.renamePrefilled).toBe(true)
   expect(s.duplicateFolderError).toBe(true)
   expect(s.renamedHeading).toBe(true)
-  for (const id of ['btn-rename-folder', 'btn-delete-folder', 'btn-review-due', 'btn-backup', 'btn-import', 'btn-new-set', 'pill-all', 'pill-unsorted', 'pill-folder', 'btn-new-folder', 'deck']) {
+  for (const id of ['btn-rename-folder', 'btn-delete-folder', 'btn-review-due', 'btn-stats', 'btn-backup', 'btn-import', 'btn-new-set', 'pill-all', 'pill-unsorted', 'pill-folder', 'btn-new-folder', 'deck']) {
     expect(s.folderHomeTabs, id).toContain(id)
   }
   expect(s.noHorizOverflow).toBe(true)
@@ -346,6 +348,24 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(s.smokeSetReviewEnabledAtZero).toBe(true)
   expect(s.reviewCaughtUpShown).toBe(true)
   expect(s.reviewAheadLoaded).toBe(true)
+  expect(s.statsDbLearnLogs).toBe(9)
+  expect(s.statsDbTestLogs).toBe(8)
+  expect(s.statsDbReviewLogs).toBe(5)
+  expect(s.statsOpened).toBe(true)
+  expect(s.statsHeading).toBe(s.expectedStatsHeading)
+  expect(s.statsMatchesDb).toBe(true)
+  expect(s.statsStatesSumMatchesCards).toBe(true)
+  expect(s.statsTodayBarMatches).toBe(true)
+  expect(s.statsSmokeMasteryMatches).toBe(true)
+  expect(s.statsCardHistoryLoaded).toBe(true)
+  expect(s.statsCardHistoryCount).toBe(4)
+  expect(s.statsCardHistoryIconsOk).toBe(true)
+  expect(s.statsNoHorizOverflowMin).toBe(true)
+  expect(s.statsTabs).toContain('btn-set-history')
+  expect(s.statsEscapeReturnedHome).toBe(true)
+  expect(s.statsOpenedFromEditor).toBe(true)
+  expect(s.statsEditorPreselected).toBe(true)
+  expect(s.statsBackReturnedEditor).toBe(true)
 
   // Copy backup created in launch 1 into a brand-new clean temp folder for launch 3
   copyFileSync(join(dataDir, 'smoke-export', 'smoke-backup.zip'), join(dataDir3, 'restore-input.zip'))
@@ -355,6 +375,9 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   const n = b.scenario
   expect(b.crash).toBeUndefined()
   expect(n.persistedDueCount).toBe(s.reviewDueAfter)
+  expect(n.persistedStatsOpened).toBe(true)
+  expect(n.persistedStatsReviews).toBe(s.statsExpectedReviews)
+  expect(n.persistedStatsMastery).toBe(s.statsExpectedMastery)
   expect(n.importedPersisted).toBe(true)
   expect(n.persistedPills).toEqual({
     all: '3',
@@ -373,6 +396,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(n.unsortedTitlesAfterFolderDelete).toEqual(['Folder set', 'Second set', 'Smoke set'])
   expect(n.tile).toEqual(n.expectedTile)
   expect(n.homeTabs).toContain('deck')
+  expect(n.homeTabs).toContain('btn-stats')
   expect(n.homeTabs).toContain('btn-backup')
   expect(n.homeTabs).toContain('btn-import')
   expect(n.homeTabs).toContain('btn-new-set')
@@ -429,6 +453,11 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
     { term: 'T5', definition: 'D5', starred: 0 },
     { term: 'T4', definition: 'D4', starred: 0 }
   ])
+  expect(r3.restoredStatsOpened).toBe(true)
+  expect(r3.restoredStatsReviews).toBe(s.statsExpectedReviews)
+  expect(r3.restoredStatsMastery).toBe(s.statsExpectedMastery)
+  expect(r3.restoredDbReviews).toBe(s.statsExpectedReviews)
+  expect(r3.restoredDbCardStates).toBe(5)
   expect(r3.restoredEditorThumbLoaded).toBe(true)
   expect(r3.restoredStarPressed).toBe(true)
   expect(r3.restoredFlashcardImageLoaded).toBe(true)

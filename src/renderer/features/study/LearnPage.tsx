@@ -27,6 +27,8 @@ export function LearnPage({ setId, onBack }: { setId: number; onBack: () => void
   const [typed, setTyped] = useState('')
   const [error, setError] = useState<string | null>(null)
   const inputRef = useRef<HTMLInputElement>(null)
+  const stateRef = useRef<LearnState | null>(null)
+  stateRef.current = state
   const backRef = useRef(onBack)
   backRef.current = onBack
 
@@ -53,11 +55,35 @@ export function LearnPage({ setId, onBack }: { setId: number; onBack: () => void
   const feedback = state?.feedback ?? null
 
   const onChoose = useCallback((choice: string) => {
-    setState((cur) => (cur ? submitMcq(cur, choice) : cur))
+    const cur = stateRef.current
+    if (!cur || cur.status !== 'asking' || cur.queue.length === 0) return
+    const head = cur.queue[0]
+    if (head.stage !== 'mcq') return
+    const next = submitMcq(cur, choice)
+    if (next === cur || !next.feedback) return
+    stateRef.current = next
+    setState(next)
+    void callApi(
+      window.fateqviz.db.logStudyAnswers([
+        { cardId: head.card.id, mode: 'learn', correct: next.feedback.correct ? 1 : 0 }
+      ])
+    )
   }, [])
 
   const onSubmitWritten = useCallback(() => {
-    setState((cur) => (cur ? submitTyped(cur, typed) : cur))
+    const cur = stateRef.current
+    if (!cur || cur.status !== 'asking' || cur.queue.length === 0) return
+    const head = cur.queue[0]
+    if (head.stage !== 'written') return
+    const next = submitTyped(cur, typed)
+    if (next === cur || !next.feedback) return
+    stateRef.current = next
+    setState(next)
+    void callApi(
+      window.fateqviz.db.logStudyAnswers([
+        { cardId: head.card.id, mode: 'learn', correct: next.feedback.correct ? 1 : 0 }
+      ])
+    )
   }, [typed])
 
   const onContinue = useCallback(() => {

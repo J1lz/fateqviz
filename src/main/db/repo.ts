@@ -1,18 +1,30 @@
 import type { Db } from './connection'
 import type {
   Card,
+  CardHistoryRow,
   CardState,
   DueCard,
   DueSummary,
   Folder,
+  LogStudyAnswersResult,
   MatchSessionResult,
   NewSetInput,
   ReviewCardResult,
+  SetStatsRow,
   SetWithCount,
-  SrsRating
+  SrsRating,
+  StatsOverview,
+  StudyAnswerEntry
 } from '../../shared/dbTypes'
 import { isNewBestTime } from '../../shared/match'
 import { scheduleCard } from '../../shared/srs'
+import {
+  buildHistoryBuckets,
+  computeAccuracyPercent,
+  computeMasteryPercent,
+  emptyCardStateCounts,
+  mapCardState
+} from '../../shared/stats'
 
 // Plain functions over a db handle. Inputs are assumed validated (see validate.ts); every statement is parameterized.
 export class NotFoundError extends Error {}
@@ -324,4 +336,213 @@ export function recordMatchSession(
       isNewBest
     }
   })()
+}
+
+// ---- stats and study logging
+const DAY_MS = 86_400_000
+
+export function logStudyAnswers(db: Db, entries: StudyAnswerEntry[]): LogStudyAnswersResult {
+  return db.transaction(() => {
+    const fallbackNow = now()
+    const checkCard = db.prepare('SELECT id FROM cards WHERE id = ?')
+    const insertLog = db.prepare(
+      'INSERT INTO review_log (card_id, mode, rating, correct, reviewed_at) VALUES (?, ?, NULL, ?, ?)'
+    )
+    for (const entry of entries) {
+      must(checkCard.get(entry.cardId), 'Card')
+      insertLog.run(entry.cardId, entry.mode, entry.correct, entry.reviewedAt ?? fallbackNow)
+    }
+    return { logged: entries.length }
+  })()
+}
+
+interface SetStateAggRow {
+  set_id: number
+  title: string
+  card_count: number
+  state_new: number
+  state_learning: number
+  state_review: number
+  state_relearning: number
+}
+
+interface SetReviewAggRow {
+  set_id: number
+  review_count: number
+  correct_count: number
+  last_reviewed_at: number | null
+}
+
+export function getStatsOverview(
+  db: Db,
+  days = 14,
+  at: number = now(),
+  tzOffsetMinutes = 0
+): StatsOverview {
+  const setStateRows = db
+    .prepare(
+      `SELECT s.id AS set_id,
+              s.title AS title,
+              COUNT(c.id) AS card_count,
+              COALESCE(SUM(CASE WHEN c.id IS NOT NULL AND (cs.card_id IS NULL OR cs.state NOT IN (1, 2, 3)) THEN 1 ELSE 0 END), 0) AS state_new,
+              COALESCE(SUM(CASE WHEN c.id IS NOT NULL AND cs.state = 1 THEN 1 ELSE 0 END), 0) AS state_learning,
+              COALESCE(SUM(CASE WHEN c.id IS NOT NULL AND cs.state = 2 THEN 1 ELSE 0 END), 0) AS state_review,
+              COALESCE(SUM(CASE WHEN c.id IS NOT NULL AND cs.state = 3 THEN 1 ELSE 0 END), 0) AS state_relearning
+       FROM sets s
+       LEFT JOIN cards c ON c.set_id = s.id
+       LEFT JOIN card_state cs ON cs.card_id = c.id
+       GROUP BY s.id
+       ORDER BY s.updated_at DESC, s.id DESC`
+    )
+    .all() as SetStateAggRow[]
+
+  const setReviewRows = db
+    .prepare(
+      `SELECT c.set_id AS set_id,
+              COUNT(rl.id) AS review_count,
+              COALESCE(SUM(CASE WHEN rl.correct = 1 THEN 1 ELSE 0 END), 0) AS correct_count,
+              MAX(rl.reviewed_at) AS last_reviewed_at
+       FROM review_log rl
+       JOIN cards c ON c.id = rl.card_id
+       GROUP BY c.set_id`
+    )
+    .all() as SetReviewAggRow[]
+
+  const reviewsBySet = new Map<number, SetReviewAggRow>()
+  for (const r of setReviewRows) reviewsBySet.set(r.set_id, r)
+
+  const totalByState = emptyCardStateCounts()
+  let totalCards = 0
+  let totalReviews = 0
+  let totalCorrect = 0
+
+  const sets: SetStatsRow[] = setStateRows.map((row) => {
+    const byState = {
+      new: row.state_new,
+      learning: row.state_learning,
+      review: row.state_review,
+      relearning: row.state_relearning
+    }
+    const rev = reviewsBySet.get(row.set_id)
+    const reviewCount = rev?.review_count ?? 0
+    const correctCount = rev?.correct_count ?? 0
+    const lastReviewedAt = rev?.last_reviewed_at ?? null
+
+    totalCards += row.card_count
+    totalByState.new += byState.new
+    totalByState.learning += byState.learning
+    totalByState.review += byState.review
+    totalByState.relearning += byState.relearning
+    totalReviews += reviewCount
+    totalCorrect += correctCount
+
+    return {
+      setId: row.set_id,
+      title: row.title,
+      cardCount: row.card_count,
+      byState,
+      masteryPercent: computeMasteryPercent(byState),
+      reviewCount,
+      correctCount,
+      accuracyPercent: computeAccuracyPercent(correctCount, reviewCount),
+      lastReviewedAt
+    }
+  })
+
+  const minWindowMs = Math.max(0, at - (days + 2) * DAY_MS)
+  const maxWindowMs = at + 2 * DAY_MS
+  const logRows = db
+    .prepare(
+      `SELECT reviewed_at, correct
+       FROM review_log
+       WHERE reviewed_at >= ? AND reviewed_at <= ?
+       ORDER BY reviewed_at ASC`
+    )
+    .all(minWindowMs, maxWindowMs) as { reviewed_at: number; correct: 0 | 1 }[]
+
+  const history = buildHistoryBuckets(
+    logRows.map((r) => ({ reviewedAt: r.reviewed_at, correct: r.correct })),
+    at,
+    days,
+    tzOffsetMinutes
+  )
+
+  return {
+    totals: {
+      sets: sets.length,
+      cards: totalCards,
+      reviews: totalReviews,
+      correctReviews: totalCorrect,
+      accuracyPercent: computeAccuracyPercent(totalCorrect, totalReviews),
+      byState: totalByState,
+      overallMasteryPercent: computeMasteryPercent(totalByState)
+    },
+    sets,
+    history
+  }
+}
+
+interface CardHistoryJoinRow {
+  card_id: number
+  term: string
+  position: number
+  cs_state: number | null
+  reps: number
+  lapses: number
+  due: number | null
+  cs_last_review: number | null
+  review_count: number
+  correct_count: number
+  last_log_at: number | null
+}
+
+export function getSetCardHistory(db: Db, setId: number): CardHistoryRow[] {
+  must(db.prepare('SELECT id FROM sets WHERE id = ?').get(setId), 'Set')
+  const rows = db
+    .prepare(
+      `SELECT c.id AS card_id,
+              c.term AS term,
+              c.position AS position,
+              cs.state AS cs_state,
+              COALESCE(cs.reps, 0) AS reps,
+              COALESCE(cs.lapses, 0) AS lapses,
+              cs.due AS due,
+              cs.last_review AS cs_last_review,
+              COALESCE(rl.review_count, 0) AS review_count,
+              COALESCE(rl.correct_count, 0) AS correct_count,
+              rl.last_log_at AS last_log_at
+       FROM cards c
+       LEFT JOIN card_state cs ON cs.card_id = c.id
+       LEFT JOIN (
+         SELECT card_id,
+                COUNT(*) AS review_count,
+                SUM(CASE WHEN correct = 1 THEN 1 ELSE 0 END) AS correct_count,
+                MAX(reviewed_at) AS last_log_at
+         FROM review_log
+         GROUP BY card_id
+       ) rl ON rl.card_id = c.id
+       WHERE c.set_id = ?
+       ORDER BY c.position ASC`
+    )
+    .all(setId) as CardHistoryJoinRow[]
+
+  return rows.map((r) => {
+    const lastReview =
+      r.cs_last_review !== null && r.last_log_at !== null
+        ? Math.max(r.cs_last_review, r.last_log_at)
+        : r.cs_last_review ?? r.last_log_at ?? null
+    return {
+      cardId: r.card_id,
+      term: r.term,
+      position: r.position,
+      state: mapCardState(r.cs_state),
+      reps: r.reps,
+      lapses: r.lapses,
+      due: r.due,
+      lastReview,
+      reviewCount: r.review_count,
+      correctCount: r.correct_count,
+      accuracyPercent: computeAccuracyPercent(r.correct_count, r.review_count)
+    }
+  })
 }
