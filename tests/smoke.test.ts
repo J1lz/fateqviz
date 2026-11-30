@@ -397,6 +397,35 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   })
   expect(s.settingsFlashcardsDefaultShuffle).toBe(true)
   expect(s.settingsFlashcardsTtsVoiceUri).toBe('smoke-ru-voice')
+  expect(s.ankiBadgeOk).toBe(true)
+  expect(s.ankiControlsShown).toBe(true)
+  expect(s.ankiTitlePrefilled).toBe(true)
+  expect(s.ankiSepPillsDisabled).toBe(true)
+  expect(s.ankiAutoColumns).toEqual({ term: '2', def: '3' })
+  expect(s.ankiPreviewRows).toEqual([
+    { term: 'Mitosis', def: 'Cell division\nproducing two & identical cells' },
+    { term: 'Osmosis\n(water)', def: 'Diffusion across\na "semi-permeable" membrane' },
+    { term: 'ATP', def: 'Energy currency' }
+  ])
+  expect(s.ankiBadCount).toBe(1)
+  expect(s.ankiBadIcon).toBe(true)
+  expect(s.ankiRemapExtraCounts).toEqual({ valid: '4', bad: '0' })
+  expect(s.ankiRemapExtraDefs).toEqual(['Note 1', 'Note 2', 'Note 3', 'Note 4'])
+  expect(s.ankiSameColError).toBe(true)
+  expect(s.ankiSameColIcon).toBe(true)
+  expect(s.ankiSameColSubmitDisabled).toBe(true)
+  expect(s.ankiRestoredBackOk).toBe(true)
+  expect(s.ankiTabs).toContain('import-anki-term-col')
+  expect(s.ankiTabs).toContain('import-anki-def-col')
+  expect(s.ankiNoHorizOverflowMin).toBe(true)
+  expect(s.ankiEditorOpened).toBe(true)
+  expect(s.ankiEditorHeading).toBe('anki-biology')
+  expect(s.ankiEditorCardCount).toBe(3)
+  expect(s.ankiDbCards).toEqual([
+    { term: 'Mitosis', definition: 'Cell division\nproducing two & identical cells' },
+    { term: 'Osmosis\n(water)', definition: 'Diffusion across\na "semi-permeable" membrane' },
+    { term: 'ATP', definition: 'Energy currency' }
+  ])
 
   // Copy backup created in launch 1 into a brand-new clean temp folder for launch 3
   copyFileSync(join(dataDir, 'smoke-export', 'smoke-backup.zip'), join(dataDir3, 'restore-input.zip'))
@@ -416,6 +445,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
     ttsVoice: 'smoke-ru-voice'
   })
   expect(n.persistedDueCount).toBe(s.reviewDueAfter)
+  expect(n.ankiPersisted).toBe(true)
   expect(n.persistedStatsOpened).toBe(true)
   expect(n.persistedStatsReviews).toBe(s.statsExpectedReviews)
   expect(n.persistedStatsMastery).toBe(s.statsExpectedMastery)

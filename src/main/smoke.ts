@@ -1644,6 +1644,99 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('btn-backup-close')
     await gone('dialog')
 
+    // Stage 14: Anki plain-text import (.txt with headers, metadata columns, #html:true, multiline quotes, Extra column, 1 malformed row)
+    await click('btn-import')
+    await waitFor('import')
+    await importLoaded()
+
+    const ankiSample = [
+      '#separator:tab',
+      '#html:true',
+      '#notetype column:1',
+      '#deck column:2',
+      '#tags column:6',
+      '#columns:Notetype\tDeck\tFront\tBack\tExtra\tTags',
+      'Basic\tBiology\t<b>Mitosis</b>\tCell division<br>producing <i>two</i> &amp; identical cells\tNote 1\tcell',
+      'Basic\tBiology\t"Osmosis\n(water)"\t"Diffusion across<br>a ""semi-permeable"" membrane"\tNote 2\tcell',
+      'Basic\tBiology\tRibosome\t\tNote 3\tcell',
+      'Basic\tBiology\tATP\tEnergy currency [sound:atp.mp3]<style>.x{color:red}</style>\tNote 4\tbio'
+    ].join('\n')
+
+    await js(`(() => {
+      const inp = ${q('import-file')}
+      const dt = new DataTransfer()
+      dt.items.add(new File([${JSON.stringify(ankiSample)}], 'anki-biology.txt', { type: 'text/plain' }))
+      inp.files = dt.files
+      inp.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+
+    a.ankiBadgeOk = (await waitFor('import-anki-badge')) && (await js<boolean>(`!!${q('import-anki-badge')}?.querySelector('svg')`))
+    a.ankiControlsShown = await waitFor('import-anki-controls')
+    await until(async () => (await count('import-preview-row')) === 3 && (await count('import-bad-item')) === 1)
+    a.ankiTitlePrefilled = (await js<string>(`${q('import-title')}.value`)) === 'anki-biology'
+    a.ankiSepPillsDisabled = await js<boolean>(`[...document.querySelectorAll('.import-sep__pill')].every(b => b.disabled)`)
+    a.ankiAutoColumns = await js<{ term: string; def: string }>(`({
+      term: ${q('import-anki-term-col')}?.value ?? '',
+      def: ${q('import-anki-def-col')}?.value ?? ''
+    })`)
+    a.ankiPreviewRows = await js<{ term: string | null; def: string | null }[]>(
+      `[...document.querySelectorAll('[data-testid="import-preview-row"]')].map(r => ({
+        term: r.querySelector('[data-testid="import-preview-term"]')?.textContent ?? null,
+        def: r.querySelector('[data-testid="import-preview-def"]')?.textContent ?? null
+      }))`
+    )
+    a.ankiBadCount = await count('import-bad-item')
+    a.ankiBadIcon = await js<boolean>(`!!document.querySelector('[data-testid="import-bad-item"] svg')`)
+
+    // Remap Definition column to Extra (4) -> 4 valid cards, 0 bad lines
+    await setSelect(q('import-anki-def-col'), '4')
+    await until(async () => (await count('import-preview-row')) === 4 && (await count('import-bad-item')) === 0)
+    a.ankiRemapExtraCounts = await js<{ valid: string | null; bad: string | null }>(
+      `({ valid: ${q('import-valid-count')}?.getAttribute('data-count') ?? null, bad: ${q('import-bad-count')}?.getAttribute('data-count') ?? null })`
+    )
+    a.ankiRemapExtraDefs = await js<(string | null)[]>(
+      `[...document.querySelectorAll('[data-testid="import-preview-def"]')].map(el => el.textContent ?? null)`
+    )
+
+    // Remap Definition column to same as Term (2) -> inline icon error and disabled submit
+    await setSelect(q('import-anki-def-col'), '2')
+    a.ankiSameColError = await waitFor('import-anki-same-col-error')
+    a.ankiSameColIcon = await js<boolean>(`!!${q('import-anki-same-col-error')}?.querySelector('svg')`)
+    a.ankiSameColSubmitDisabled = await js<boolean>(`${q('btn-import-submit')}.disabled`)
+
+    // Remap Definition column back to Back (3) -> 3 valid cards, 1 bad line, submit enabled
+    await setSelect(q('import-anki-def-col'), '3')
+    await until(async () => (await count('import-preview-row')) === 3 && (await count('import-bad-item')) === 1)
+    a.ankiRestoredBackOk = await js<boolean>(`!${q('import-anki-same-col-error')} && !${q('btn-import-submit')}.disabled`)
+
+    // Keyboard Tab reachability and 800x560 fit with zero horizontal overflow
+    await focus('btn-import-file')
+    a.ankiTabs = await tabs(12)
+    win.setSize(800, 560)
+    await wait(120)
+    a.ankiNoHorizOverflowMin = await js<boolean>(
+      `document.documentElement.scrollWidth <= window.innerWidth && (${q('import')}?.scrollWidth ?? 0) <= window.innerWidth`
+    )
+    win.setSize(1000, 700)
+    await wait(120)
+
+    // Submit and verify SetEditor + SQLite persistence
+    await click('btn-import-submit')
+    a.ankiEditorOpened = (await waitFor('editor')) && (await editorLoaded())
+    a.ankiEditorHeading = await js<string | null>('document.querySelector("h1")?.textContent ?? null')
+    a.ankiEditorCardCount = await count('card-row')
+    const ankiSetDb = (await sets()).data.find((x) => x.title === 'anki-biology')
+    const ankiDbCardRows = ankiSetDb
+      ? (db.prepare('SELECT term, definition FROM cards WHERE set_id = ? ORDER BY position').all(ankiSetDb.id) as {
+          term: string
+          definition: string
+        }[])
+      : []
+    a.ankiDbCards = ankiDbCardRows
+    await click('btn-back')
+    await homeLoaded()
+    await until(async () => (await count('deck')) === 5)
+
     return a
   }
 
@@ -1653,7 +1746,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     const activeLang: 'en' | 'ru' = 'ru'
     const S = STRINGS[activeLang]
     await homeLoaded()
-    await until(async () => (await count('deck')) === 4)
+    await until(async () => (await count('deck')) === 5)
 
     // Stage 13 persistence: verify persisted dark theme, Russian language, reducedMotion, defaultShuffle, and ttsVoiceUri immediately on startup
     b.persistedThemeDark = await js<boolean>(`(() => {
@@ -1686,6 +1779,27 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('btn-settings-back')
     await waitFor('home')
     await homeLoaded()
+
+    // Stage 14 persistence: verify Anki-imported set survived restart, then delete it before due/stats checks
+    const ankiPersistedSet = (await sets()).data.find((s) => s.title === 'anki-biology')
+    const ankiPersistedCards = ankiPersistedSet ? (await cards(ankiPersistedSet.id)).data : []
+    b.ankiPersisted =
+      !!ankiPersistedSet &&
+      ankiPersistedSet.card_count === 3 &&
+      (await tileTitles()).includes('anki-biology') &&
+      ankiPersistedCards.map((c) => ({ term: c.term, definition: c.definition })).length === 3 &&
+      ankiPersistedCards[0]?.term === 'Mitosis' &&
+      ankiPersistedCards[0]?.definition === 'Cell division\nproducing two & identical cells' &&
+      ankiPersistedCards[1]?.term === 'Osmosis\n(water)' &&
+      ankiPersistedCards[1]?.definition === 'Diffusion across\na "semi-permeable" membrane' &&
+      ankiPersistedCards[2]?.term === 'ATP' &&
+      ankiPersistedCards[2]?.definition === 'Energy currency'
+    if (ankiPersistedSet) {
+      await js(`window.fateqviz.db.deleteSet(${ankiPersistedSet.id})`)
+      await reloaded()
+      await homeLoaded()
+    }
+    await until(async () => (await count('deck')) === 4)
 
     b.persistedDueCount = Number((await js<string | null>(`${q('home-due-count')}?.getAttribute('data-count') ?? null`)) ?? '-1')
 
@@ -2220,6 +2334,35 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await until(async () => (await count('import-preview-row')) === 6 && (await count('import-bad-item')) === 2)
     await js('document.activeElement?.blur()')
     await shot(dir, 'stage7-import-preview.png')
+
+    // Stage 14 screenshot: Anki plain-text export with metadata columns, HTML stripping, column selectors, and 1 flagged row
+    const ankiShotSample = [
+      '#separator:tab',
+      '#html:true',
+      '#notetype column:1',
+      '#deck column:2',
+      '#tags column:6',
+      '#columns:Тип\tКолода\tВопрос\tОтвет\tПримечание\tТеги',
+      'Базовая\tБиология\t<b>Митоз</b>\tДеление клетки<br>с сохранением <i>набора</i> хромосом\tГлава 3\tклетка',
+      'Базовая\tБиология\t<b>Осмос</b>\tДиффузия растворителя<br>через полупроницаемую мембрану &amp; баланс\tГлава 4\tмембрана',
+      'Базовая\tБиология\tРибосома\t\tГлава 5\tорганоид',
+      'Базовая\tБиология\tАТФ\tУниверсальный источник энергии [sound:atp.mp3]\tГлава 6\tэнергия',
+      'Базовая\tБиология\tХлоропласт\tОрганоид фотосинтеза\tГлава 7\tрастения'
+    ].join('\n')
+    await js(`(() => {
+      const inp = ${q('import-file')}
+      const dt = new DataTransfer()
+      dt.items.add(new File([${JSON.stringify(ankiShotSample)}], 'anki-biologiya.txt', { type: 'text/plain' }))
+      inp.files = dt.files
+      inp.dispatchEvent(new Event('change', { bubbles: true }))
+    })()`)
+    await waitFor('import-anki-badge')
+    await waitFor('import-anki-controls')
+    await setValue(q('import-title'), 'Биология (Anki)')
+    await setValue(q('import-description'), 'Экспорт Anki (HTML очищен)')
+    await until(async () => (await count('import-preview-row')) === 4 && (await count('import-bad-item')) === 1)
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage14-import-anki.png')
 
     // Stage 8 screenshots: Backup dialog on HomePage and Export dialog on Physics set editor
     await click('btn-import-back')

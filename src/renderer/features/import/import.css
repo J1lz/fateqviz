@@ -172,6 +172,93 @@
   border-radius: var(--radius-input);
 }
 
+.import-anki {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 8px;
+  background: var(--color-paper);
+  border: var(--border-input);
+  border-left: 5px solid var(--color-accent);
+  border-radius: var(--radius-sm);
+  min-width: 0;
+}
+
+.import-source--anki .import-card__inner {
+  gap: 3px;
+  padding: 6px 10px;
+}
+
+.import-source--anki .import-field {
+  gap: 2px;
+  font-size: 12.5px;
+}
+
+.import-source--anki .import-field input,
+.import-source--anki .import-field select {
+  padding: 3px 7px;
+  font-size: 13px;
+}
+
+.import-source--anki .import-file-row {
+  flex-wrap: nowrap;
+}
+
+.import-source--anki .import-file-btn {
+  padding: 3px 10px;
+  font-size: 12.5px;
+}
+
+.import-source--anki .import-file-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.import-source--anki .import-sep {
+  gap: 2px;
+}
+
+.import-source--anki .import-sep__label {
+  font-size: 12.5px;
+}
+
+.import-source--anki .import-sep__pill {
+  padding: 2px 8px;
+  font-size: 12px;
+}
+
+.import-source--anki .import-textarea {
+  min-height: 34px;
+  padding: 4px 8px;
+  font-size: 13px;
+}
+
+.import-anki__summary {
+  font: 700 12px/1.2 var(--font-body);
+  color: var(--color-accent);
+  overflow-wrap: anywhere;
+}
+
+.import-anki__cols {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+}
+
+@media (max-width: 600px) {
+  .import-anki__cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.import-anki select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
 .import-textarea {
   width: 100%;
   min-height: 68px;

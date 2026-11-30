@@ -1,3 +1,55 @@
+# Этап 14: импорт из Anki (Anki import, v1)
+
+## Что сделано
+- **Чистый парсер текстового экспорта Anki (`src/shared/parseAnki.ts`)**:
+  - Новые npm-зависимости и миграции БД не добавлялись (`package.json`, `package-lock.json`, `THIRD-PARTY-NOTICES.md` и `src/main/db/migrations.ts` не изменялись).
+  - Реализована функция `isAnkiPlainText(input)`: после удаления опционального UTF-8 BOM (`\uFEFF`) и нормализации `\r\n`/`\r` проверяет ведущие `#`-директивы Anki (`#separator:`, `#html:`, `#columns:`, `#notetype column:`, `#deck column:`, `#tags column:`, `#guid column:`, `#tags:`), возвращая `false` для обычных CSV/TSV/JSON и Markdown-заголовков.
+  - Реализован чистый без-DOM санитайзер `stripAnkiHtml(raw)` (применяется только при `#html:true`): удаляет `<style>...</style>`, `<script>...</script>`, HTML-комментарии и маркеры `[sound:...]`, превращает `<br>` и границы блочных элементов (`</div>`, `</p>`, `</li>`, `</tr>`, `</td><td>`) в переносы строк/пробелы, удаляет остальные теги, декодирует HTML-сущности (`&nbsp;`, `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&#NNN;`, `&#xHHH;`) за один проход без двойного декодирования и нормализует пробелы и лишние пустые строки. При `#html:false` (или отсутствии `#html:`) символы `<`, `>`, `&` сохраняются буквально.
+  - Реализован `parseAnkiNotes(input, options?)`: разбирает именованные (`tab`, `comma`, `semicolon`, `colon`, `space`, `pipe`) и односимвольные разделители (по умолчанию `\t`), `#html:true`/`false`, 1-основные служебные колонки (`#guid column:`, `#notetype column:`, `#deck column:`, `#tags column:`) и `#columns:` (даже если `#columns:` идет раньше `#separator:`), разбирает записи по RFC 4180 (кавычки, экранирование `""`, многострочные поля) с точными 1-основными номерами строк, выбирает первые две неслужебные колонки по умолчанию (с откатом к `0` и `1`), вычисляет `suggestedTitle` при едином непустом значении колонки колоды (с ограничением `LIMITS.title`) и собирает проблемные строки (`missing_columns`, `empty_term`, `empty_definition`, `unclosed_quote`, `too_long`, `same_column`).
+- **Интеграция в экран импорта (`src/renderer/features/import/ImportPage.tsx`, `src/renderer/features/import/import.css`)**:
+  - Сохранено прежнее поведение импорта CSV/TSV/дефис/свой разделитель и JSON Fateqviz без регрессий.
+  - При определении текста Anki (из выбранного `.txt`-файла или вставки) автоматически включается режим Anki: в `.import-preview__stats` показывается бейдж `import-anki-badge` с SVG-иконкой, стандартные пилюли разделителей отключаются, появляется компактная панель `import-anki-controls` на плоской бумаге `--color-paper` со сводкой разделителя/режима HTML и двумя выпадающими списками `import-anki-term-col` и `import-anki-def-col` (название столбца + короткий образец значения).
+  - Смена любого столбца мгновенно обновляет предпросмотр и список проблемных строк; при выборе одного и того же столбца выводится встроенная ошибка с SVG-иконкой (`import-anki-same-col-error`), а отправка блокируется. Заголовок автозаполняется из имени файла или `suggestedTitle`. Отправка выполняется через существующий IPC `window.fateqviz.db.createSet`.
+- **Локализация (`src/renderer/locales/en.json`, `src/renderer/locales/ru.json`)**:
+  - Добавлены все 16 новых ключей интерфейса и ошибок для режима Anki в EN и RU с полным паритетом ключей, без длинных тире и запрещенных брендов.
+- **Модульные тесты (`tests/parseAnki.test.ts`)**:
+  - Добавлено 11 тестов: `isAnkiPlainText`, `stripAnkiHtml`, именованные и символьные разделители, `#html:true` и `#html:false`, автопропуск мета-колонок, `#columns:` до `#separator:`, переназначение столбцов и ошибка одинакового столбца, `suggestedTitle`, многострочные поля в кавычках и все причины проблемных строк с точными номерами.
+
+## Как работает smoke для этапа 14 (`src/main/smoke.ts`, `tests/smoke.test.ts`)
+- В запуске 1 (после завершения этапов 2..13 и переснятия `smoke-backup.zip` для запуска 3): открывается `ImportPage`, через реальный `DataTransfer` загружается `anki-biology.txt` (`#separator:tab`, `#html:true`, `#notetype column:1`, `#deck column:2`, `#tags column:6`, `#columns:Notetype\tDeck\tFront\tBack\tExtra\tTags`, HTML-теги, многострочная карточка в кавычках, колонка `Extra` и 1 строка с пустым `Back`). Проверяются `import-anki-badge` с SVG-иконкой, `import-anki-controls`, отключение пилюль разделителей, автовыбор `Front` (`2`) и `Back` (`3`), очищенный текст 3 карточек, 1 проблемная строка с SVG-иконкой, переназначение определения на `Extra` (4 готовые карточки, 0 проблемных), ошибка при выборе одинакового столбца и блокировка отправки, возврат к `Back`, достижимость селекторов по `Tab`, отсутствие горизонтального переполнения при `800x560`, создание набора через `btn-import-submit` и точные карточки в SQLite и `SetEditor`. Запрещенных сетевых запросов нет (`blocked` содержит только штатный `probe`).
+- В запуске 2 (перезапуск Electron в той же temp-папке `FATEQVIZ_DATA_DIR`): проверяется сохранение набора `anki-biology` и всех 3 очищенных карточек после перезапуска, затем набор удаляется перед проверками этапов 2..3.
+
+## Результаты тестов (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 24 passed (24)`, `Tests 312 passed (312)`, `21.62s` (`smoke.test.ts` `21444ms`).
+- `npm run typecheck`: чисто (0 ошибок).
+- Целевые unit-тесты (`npx vitest run tests/parseAnki.test.ts tests/parseCards.test.ts tests/style.test.ts`): `Test Files 3 passed (3)`, `Tests 80 passed (80)`.
+- `npm test` три раза подряд после финальных правок (вне песочницы, т.к. в песочнице Electron выходит с кодом `2147483651`):
+  1. `Test Files 25 passed (25)`, `Tests 323 passed (323)`, `23.01s` (`smoke.test.ts` `22799ms`).
+  2. `Test Files 25 passed (25)`, `Tests 323 passed (323)`, `22.90s` (`smoke.test.ts` `22736ms`).
+  3. `Test Files 25 passed (25)`, `Tests 323 passed (323)`, `22.91s` (`smoke.test.ts` `22743ms`).
+- `npm run smoke:dev`: `smoke:dev OK {"rootChildren":1,"fateqviz":"object","failedLoads":0,"heading":"Мои наборы","tile":{"title":"Smoke set","count":"4 карты","tiles":1}}`.
+- `npm run screenshots`: успешно (`failedLoads: 0`, `tiles: 7`).
+- Аудит кода (`src/`, `tests/`, `docs/CHECKLIST.md`, `STEP_REPORT.md`): длинных тире (`\u2014`) в кодировке UTF-8 `0`, упоминаний запрещенного бренда в `src/` и `tests/` `0`. Файлы `package.json`, `package-lock.json`, `THIRD-PARTY-NOTICES.md` и `src/main/db/migrations.ts` не изменялись. Коммиты и git-бандлы не создавались.
+
+## Скриншоты и визуальная проверка (`docs/design/screens`, 1000x700)
+- Сгенерирован и визуально проверен `stage14-import-anki.png`, а также повторно проверен `stage7-import-preview.png`.
+- На первом варианте `stage14-import-anki.png` из-за дополнительной панели Anki кнопка «Импортировать» уходила за нижний край экрана 1000x700, а имя файла переносилось на новую строку. Добавлен компактный модификатор `.import-source--anki` в `import.css` и `rows={1}` для текстового поля в режиме Anki, после чего скриншот перегенерирован.
+- На финальном `stage14-import-anki.png` вся левая карточка (поля, выбор файла в одну строку, отключенные пилюли, блок сопоставления столбцов Anki, текстовое поле и кнопка «Импортировать») и правый предпросмотр (бейдж «Текст Anki», счетчики, предупреждение по строке 9 с SVG-иконкой и очищенные карточки) целиком помещаются в 1000x700 на плоской бумаге `--color-paper`. `stage7-import-preview.png` без регрессий.
+
+## Выполнено и только прочитано
+- Выполнено: `npm run typecheck`, целевые unit-тесты (`parseAnki.test.ts`, `parseCards.test.ts`, `style.test.ts`), `npm test` (база + 3 финальных прогона подряд), `npm run smoke:dev`, `npm run screenshots` с визуальной проверкой PNG и доработкой отступов, снимки `%APPDATA%\Fateqviz` до и после, проверка процессов (`Get-Process`, `Win32_Process`), аудит длинных тире и бренда, `git status -s`, `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/CHECKLIST.md`, `src/shared/parseCards.ts`, `src/shared/dbTypes.ts`, `src/renderer/strings.ts`, `tests/parseCards.test.ts`, `tests/identity.test.ts`, `tests/agents.test.ts`, `scripts/screenshots.mjs`.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `180` файлов, `LIST_HASH=911ba98b65f4709ed1cbed99e4ee4f6a8e628649c229b338cbbcd02240e8fa03`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- `%APPDATA%\Fateqviz` после: `180` файлов, `LIST_HASH=911ba98b65f4709ed1cbed99e4ee4f6a8e628649c229b338cbbcd02240e8fa03`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- Полностью идентичны.
+
+## Что осталось для ручной проверки
+- В `docs/CHECKLIST.md` оставлены неотмеченными визуальная проверка `stage14-import-anki.png` и `stage7-import-preview.png` пользователем и ручной импорт реального локального файла экспорта Anki `.txt` в `npm run dev` (`to verify by the user`).
+
+---
+
 # Этап 13: настройки и локализация (Settings and i18n)
 
 ## Что сделано

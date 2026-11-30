@@ -2,6 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } f
 import { LIMITS, type Folder } from '../../../shared/dbTypes'
 import { parseSetJson } from '../../../shared/exportSet'
 import {
+  isAnkiPlainText,
+  parseAnkiNotes,
+  type AnkiBadLineReason,
+  type AnkiColumnInfo,
+  type AnkiSeparatorName
+} from '../../../shared/parseAnki'
+import {
   MAX_IMPORT_CARDS,
   MAX_IMPORT_FILE_BYTES,
   detectSeparator,
@@ -42,10 +49,12 @@ function sepLabel(kind: SeparatorKind, t: Strings): string {
   }
 }
 
-function badReasonLabel(reason: BadLineReason, t: Strings): string {
+function badReasonLabel(reason: BadLineReason | AnkiBadLineReason, t: Strings): string {
   switch (reason) {
     case 'missing_separator':
       return t.importReasonMissingSep
+    case 'missing_columns':
+      return t.importReasonMissingCols
     case 'empty_term':
       return t.importReasonEmptyTerm
     case 'empty_definition':
@@ -56,7 +65,35 @@ function badReasonLabel(reason: BadLineReason, t: Strings): string {
       return t.importReasonExtraCols
     case 'too_long':
       return t.importReasonTooLong
+    case 'same_column':
+      return t.importAnkiErrSameCol
   }
+}
+
+function ankiSepLabel(name: AnkiSeparatorName, sep: string, t: Strings): string {
+  switch (name) {
+    case 'tab':
+      return t.importAnkiSepTab
+    case 'comma':
+      return t.importAnkiSepComma
+    case 'semicolon':
+      return t.importAnkiSepSemicolon
+    case 'colon':
+      return t.importAnkiSepColon
+    case 'space':
+      return t.importAnkiSepSpace
+    case 'pipe':
+      return t.importAnkiSepPipe
+    case 'custom':
+      return t.importAnkiSepCustom.replace('{sep}', sep)
+  }
+}
+
+function formatAnkiColumnOption(col: AnkiColumnInfo, t: Strings): string {
+  const base = col.name ?? t.importAnkiColNum.replace('{num}', String(col.index + 1))
+  if (!col.sample) return base
+  const short = col.sample.length > 24 ? col.sample.slice(0, 21).trimEnd() + '...' : col.sample
+  return `${base}: ${short}`
 }
 
 export function ImportPage({
@@ -78,6 +115,8 @@ export function ImportPage({
   const [rawText, setRawText] = useState('')
   const [fileName, setFileName] = useState('')
   const [fileIsJson, setFileIsJson] = useState(false)
+  const [ankiTermCol, setAnkiTermCol] = useState<number | null>(null)
+  const [ankiDefCol, setAnkiDefCol] = useState<number | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -145,16 +184,27 @@ export function ImportPage({
     return null
   }, [rawText, fileIsJson])
 
+  const ankiParsed = useMemo(() => {
+    if (jsonState || !isAnkiPlainText(rawText)) return null
+    return parseAnkiNotes(rawText, {
+      termColumn: ankiTermCol ?? undefined,
+      definitionColumn: ankiDefCol ?? undefined
+    })
+  }, [jsonState, rawText, ankiTermCol, ankiDefCol])
+
+  const isAnki = ankiParsed !== null
+
   const parsed = useMemo(
     () =>
-      jsonState
+      jsonState || isAnki
         ? { cards: [], badLines: [], skippedEmpty: 0, invalidSeparator: false }
         : parseCards(rawText, { separator, customSeparator: customSep }),
-    [jsonState, rawText, separator, customSep]
+    [jsonState, isAnki, rawText, separator, customSep]
   )
 
   const isJsonValid = jsonState !== null && jsonState.res.ok
   const isJsonInvalid = jsonState !== null && !jsonState.res.ok
+  const badLines = isAnki ? ankiParsed.badLines : parsed.badLines
 
   const cardsToImport = useMemo(() => {
     if (jsonState) {
@@ -166,13 +216,21 @@ export function ImportPage({
         key: `json-${idx}`
       }))
     }
+    if (ankiParsed) {
+      return ankiParsed.cards.map((c, idx) => ({
+        term: c.term,
+        definition: c.definition,
+        starred: 0 as const,
+        key: `anki-${c.line}-${idx}`
+      }))
+    }
     return parsed.cards.map((c, idx) => ({
       term: c.term,
       definition: c.definition,
       starred: 0 as const,
       key: `${c.line}-${idx}`
     }))
-  }, [jsonState, parsed.cards])
+  }, [jsonState, ankiParsed, parsed.cards])
 
   const loaded = folders !== null
   const previewRows = cardsToImport.slice(0, PREVIEW_ROW_CAP)
@@ -198,6 +256,8 @@ export function ImportPage({
 
         setFileName(file.name)
         setRawText(content)
+        setAnkiTermCol(null)
+        setAnkiDefCol(null)
 
         if (jsonRes?.ok) {
           setFileIsJson(true)
@@ -215,6 +275,11 @@ export function ImportPage({
 
         setFileIsJson(false)
         setFileError(null)
+        if (isAnkiPlainText(content)) {
+          const suggested = titleFromFileName(file.name) || parseAnkiNotes(content).suggestedTitle || ''
+          if (suggested) applyAutoTitle(suggested)
+          return
+        }
         setSeparator(detectSeparator(content, file.name))
         const suggested = titleFromFileName(file.name)
         if (suggested) applyAutoTitle(suggested)
@@ -231,7 +296,11 @@ export function ImportPage({
       setSubmitError(t.importErrInvalidJson)
       return
     }
-    if (!isJsonValid && parsed.invalidSeparator) {
+    if (ankiParsed?.sameColumnError) {
+      setSubmitError(t.importAnkiErrSameCol)
+      return
+    }
+    if (!isJsonValid && !isAnki && parsed.invalidSeparator) {
       setSubmitError(t.importErrCustomSep)
       return
     }
@@ -269,7 +338,7 @@ export function ImportPage({
     } else {
       setSubmitError(mapError(res.error, t))
     }
-  }, [busy, isJsonInvalid, isJsonValid, parsed.invalidSeparator, title, description, folderId, cardsToImport, onImported, t])
+  }, [busy, isJsonInvalid, isJsonValid, isAnki, ankiParsed, parsed.invalidSeparator, title, description, folderId, cardsToImport, onImported, t])
 
   return (
     <div className="stage study-stage import-stage page-enter" data-testid="import" data-loaded={loaded}>
@@ -304,7 +373,7 @@ export function ImportPage({
           </div>
 
           <div className="import-layout">
-            <section className="import-card import-source">
+            <section className={`import-card import-source${isAnki ? ' import-source--anki' : ''}`}>
               <div className="import-card__inner">
                 <div className="import-meta">
                   <label className="field import-field">
@@ -381,14 +450,14 @@ export function ImportPage({
                   <span className="import-sep__label">{t.importSepLabel}</span>
                   <div className="import-sep__bar" role="group" aria-label={t.importSepLabel}>
                     {SEP_OPTIONS.map((opt) => {
-                      const active = !isJsonValid && separator === opt.kind
+                      const active = !isJsonValid && !isAnki && separator === opt.kind
                       return (
                         <button
                           key={opt.kind}
                           type="button"
                           className={`pill import-sep__pill${active ? ' pill--active' : ''}`}
                           aria-pressed={active}
-                          disabled={isJsonValid || isJsonInvalid}
+                          disabled={isJsonValid || isJsonInvalid || isAnki}
                           data-testid={opt.testid}
                           onClick={() => {
                             setSubmitError(null)
@@ -399,7 +468,7 @@ export function ImportPage({
                         </button>
                       )
                     })}
-                    {!isJsonValid && !isJsonInvalid && separator === 'custom' && (
+                    {!isJsonValid && !isJsonInvalid && !isAnki && separator === 'custom' && (
                       <input
                         type="text"
                         className="import-sep__custom"
@@ -416,12 +485,71 @@ export function ImportPage({
                   </div>
                 </div>
 
+                {isAnki && ankiParsed && (
+                  <div className="import-anki" data-testid="import-anki-controls">
+                    <div className="import-anki__summary" data-testid="import-anki-summary">
+                      {t.importAnkiSummary
+                        .replace('{sep}', ankiSepLabel(ankiParsed.separatorName, ankiParsed.separator, t))
+                        .replace('{html}', ankiParsed.html ? t.importAnkiHtmlStripped : t.importAnkiHtmlPlain)}
+                    </div>
+                    <div className="import-anki__cols">
+                      <label className="field import-field">
+                        <span>{t.importAnkiTermCol}</span>
+                        <select
+                          data-testid="import-anki-term-col"
+                          value={String(ankiParsed.termColumn)}
+                          onChange={(e) => {
+                            setSubmitError(null)
+                            setAnkiTermCol(Number(e.target.value))
+                          }}
+                        >
+                          {ankiParsed.columns.map((col) => (
+                            <option key={col.index} value={String(col.index)}>
+                              {formatAnkiColumnOption(col, t)}
+                            </option>
+                          ))}
+                          {!ankiParsed.columns.some((col) => col.index === ankiParsed.termColumn) && (
+                            <option value={String(ankiParsed.termColumn)}>
+                              {t.importAnkiColNum.replace('{num}', String(ankiParsed.termColumn + 1))}
+                            </option>
+                          )}
+                        </select>
+                      </label>
+                      <label className="field import-field">
+                        <span>{t.importAnkiDefCol}</span>
+                        <select
+                          data-testid="import-anki-def-col"
+                          value={String(ankiParsed.definitionColumn)}
+                          onChange={(e) => {
+                            setSubmitError(null)
+                            setAnkiDefCol(Number(e.target.value))
+                          }}
+                        >
+                          {ankiParsed.columns.map((col) => (
+                            <option key={col.index} value={String(col.index)}>
+                              {formatAnkiColumnOption(col, t)}
+                            </option>
+                          ))}
+                          {!ankiParsed.columns.some((col) => col.index === ankiParsed.definitionColumn) && (
+                            <option value={String(ankiParsed.definitionColumn)}>
+                              {t.importAnkiColNum.replace('{num}', String(ankiParsed.definitionColumn + 1))}
+                            </option>
+                          )}
+                        </select>
+                      </label>
+                    </div>
+                    {ankiParsed.sameColumnError && (
+                      <ErrorNote text={t.importAnkiErrSameCol} testid="import-anki-same-col-error" />
+                    )}
+                  </div>
+                )}
+
                 <label className="field import-field import-field--grow">
                   <span>{t.importPasteLabel}</span>
                   <textarea
                     className="import-textarea"
                     data-testid="import-text"
-                    rows={3}
+                    rows={isAnki ? 1 : 3}
                     placeholder={t.importPastePlaceholder}
                     value={rawText}
                     onChange={(e) => {
@@ -432,16 +560,38 @@ export function ImportPage({
                       if (trimmed.length === 0) {
                         setFileIsJson(false)
                         setFileError(null)
-                      } else if (trimmed.startsWith('{')) {
-                        const jr = parseSetJson(next)
-                        if (jr.ok) {
-                          setFileError(null)
-                          applyAutoTitle(jr.data.title)
-                          applyAutoDesc(jr.data.description)
+                        setFileName('')
+                        setAnkiTermCol(null)
+                        setAnkiDefCol(null)
+                      } else if (isAnkiPlainText(next)) {
+                        if (!isAnki) {
+                          setAnkiTermCol(null)
+                          setAnkiDefCol(null)
                         }
-                      } else if (fileIsJson) {
-                        setFileIsJson(false)
-                        setFileError(null)
+                        if (fileIsJson) {
+                          setFileIsJson(false)
+                          setFileError(null)
+                        }
+                        if (!fileName) {
+                          const ankiRes = parseAnkiNotes(next)
+                          if (ankiRes.suggestedTitle) applyAutoTitle(ankiRes.suggestedTitle)
+                        }
+                      } else {
+                        if (isAnki) {
+                          setAnkiTermCol(null)
+                          setAnkiDefCol(null)
+                        }
+                        if (trimmed.startsWith('{')) {
+                          const jr = parseSetJson(next)
+                          if (jr.ok) {
+                            setFileError(null)
+                            applyAutoTitle(jr.data.title)
+                            applyAutoDesc(jr.data.description)
+                          }
+                        } else if (fileIsJson) {
+                          setFileIsJson(false)
+                          setFileError(null)
+                        }
                       }
                     }}
                   />
@@ -454,7 +604,7 @@ export function ImportPage({
                     type="button"
                     className="btn btn--primary import-submit-btn"
                     data-testid="btn-import-submit"
-                    disabled={busy}
+                    disabled={busy || Boolean(ankiParsed?.sameColumnError)}
                     onClick={() => void handleSubmit()}
                   >
                     {t.importSubmit}
@@ -475,6 +625,12 @@ export function ImportPage({
                         <span>{t.importJsonBadge}</span>
                       </span>
                     )}
+                    {isAnki && (
+                      <span className="import-stat import-stat--json" data-testid="import-anki-badge">
+                        <CheckIcon className="import-stat__icon" />
+                        <span>{t.importAnkiBadge}</span>
+                      </span>
+                    )}
                     <span
                       className="import-stat import-stat--valid"
                       data-testid="import-valid-count"
@@ -484,21 +640,21 @@ export function ImportPage({
                       <span>{t.importValidCount.replace('{count}', String(cardsToImport.length))}</span>
                     </span>
                     <span
-                      className={`import-stat${parsed.badLines.length > 0 ? ' import-stat--bad' : ''}`}
+                      className={`import-stat${badLines.length > 0 ? ' import-stat--bad' : ''}`}
                       data-testid="import-bad-count"
-                      data-count={parsed.badLines.length}
+                      data-count={badLines.length}
                     >
-                      {parsed.badLines.length > 0 && <WarnIcon className="import-stat__icon" />}
-                      <span>{t.importBadCount.replace('{count}', String(parsed.badLines.length))}</span>
+                      {badLines.length > 0 && <WarnIcon className="import-stat__icon" />}
+                      <span>{t.importBadCount.replace('{count}', String(badLines.length))}</span>
                     </span>
                   </div>
                 </div>
 
-                {parsed.badLines.length > 0 && (
+                {badLines.length > 0 && (
                   <div className="import-bad" data-testid="import-bad-list">
                     <h3 className="import-bad__title">{t.importBadListTitle}</h3>
                     <ul className="import-bad__list">
-                      {parsed.badLines.map((b, idx) => (
+                      {badLines.map((b, idx) => (
                         <li key={`${b.line}-${idx}`} className="import-bad-item" data-testid="import-bad-item">
                           <WarnIcon className="import-bad-item__icon" />
                           <div className="import-bad-item__body">

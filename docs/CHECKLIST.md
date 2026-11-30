@@ -210,7 +210,15 @@ Tick a box only after running the check.
 - [ ] Manual language switch, dark theme, reduced motion, default shuffle, and Windows TTS voice check in `npm run dev` (to verify by the user)
 
 ## Stage 14: Anki import
-- [ ] 
+- [x] Pure Anki plain-text parser (`src/shared/parseAnki.ts`): `isAnkiPlainText`, `parseAnkiNotes`, `stripAnkiHtml`, all 8 header directives, named/literal separators, 1-based metadata column skipping, `suggestedTitle`, RFC 4180 quotes/multiline fields, `#html:true` vs `#html:false`, and all bad-line reasons (`tests/parseAnki.test.ts`, 11 tests, executed)
+- [x] `ImportPage` Anki mode (`src/renderer/features/import/ImportPage.tsx`, `import.css`): automatic Anki detection from `.txt` file or paste, `import-anki-badge` with SVG icon, disabled generic separator pills, flat-paper `import-anki-controls` with Term/Definition `<select>` mapping, live preview updates, same-column inline icon error, `suggestedTitle` auto-fill, and `800x560` fit with zero horizontal overflow (smoke launch 1, executed)
+- [x] End-to-end Electron smoke flow across 2 launches: Launch 1 loads realistic Anki `.txt` via `DataTransfer`, verifies HTML stripping, flagged row, live remapping to `Extra`, same-column error, Tab reachability, `800x560` fit, zero blocked network requests, and SQLite persistence; Launch 2 verifies persistence across restart (`tests/smoke.test.ts`, executed)
+- [x] EN/RU string key parity, `import.css` token-only / transform-opacity motion guard, zero new npm dependencies (`package.json`, `package-lock.json`, `THIRD-PARTY-NOTICES.md`, `src/main/db/migrations.ts` unchanged), zero em dashes, zero forbidden brand names (`tests/style.test.ts`, 54 tests, executed)
+- [x] `npm run typecheck` clean, `npm test` green three runs in a row (`25 passed (25)`, `323 passed (323)`), `npm run smoke:dev` green (`failedLoads: 0`) (executed)
+- [x] Real `%APPDATA%\Fateqviz` unchanged (count, listing hash, sha256 of `fateqviz.db`) (executed)
+- [x] Screenshot written to `docs/design/screens/stage14-import-anki.png` and visually inspected alongside `stage7-import-preview.png` (executed)
+- [ ] Visual check of `stage14-import-anki.png` and `stage7-import-preview.png` (to verify by the user)
+- [ ] Manual import of a real local Anki `.txt` export file in `npm run dev` (to verify by the user)
 
 ## Stage 15: Polish and safety pass
 - [ ] 
