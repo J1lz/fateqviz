@@ -1,11 +1,120 @@
 import { app, BrowserWindow, session } from 'electron'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { deflateSync } from 'node:zlib'
 import { APP_NAME } from '../shared/appName'
 import { cardCountLabel, folderCountLabel, mediaCountLabel, setCountLabel } from '../shared/plural'
 import { STRINGS, langOf } from '../renderer/strings'
 import { setSmokeDialogResolver } from './backupIpc'
+import { setSmokeMediaDialogResolver } from './mediaIpc'
 import { DB_FILE, closeDb, getDb } from './db/connection'
+
+const CRC_TABLE = (() => {
+  const t = new Uint32Array(256)
+  for (let n = 0; n < 256; n++) {
+    let c = n
+    for (let k = 0; k < 8; k++) c = (c & 1) ? 0xedb88320 ^ (c >>> 1) : c >>> 1
+    t[n] = c >>> 0
+  }
+  return t
+})()
+
+function pngCrc32(buf: Buffer): number {
+  let c = 0xffffffff
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8)
+  return (c ^ 0xffffffff) >>> 0
+}
+
+function pngChunk(type: string, data: Buffer): Buffer {
+  const typeBuf = Buffer.from(type, 'ascii')
+  const len = Buffer.alloc(4)
+  len.writeUInt32BE(data.length, 0)
+  const crc = Buffer.alloc(4)
+  crc.writeUInt32BE(pngCrc32(Buffer.concat([typeBuf, data])), 0)
+  return Buffer.concat([len, typeBuf, data, crc])
+}
+
+// Programmatically generates an original 1930s-palette geometric momentum diagram PNG (zero external assets).
+function makeOriginalDiagramPng(width: number, height: number): Buffer {
+  const rgba = Buffer.alloc(width * height * 4)
+  const setPx = (x: number, y: number, r: number, g: number, b: number) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return
+    const off = (y * width + x) * 4
+    rgba[off] = r
+    rgba[off + 1] = g
+    rgba[off + 2] = b
+    rgba[off + 3] = 255
+  }
+  const fillRect = (x0: number, y0: number, w: number, h: number, r: number, g: number, b: number) => {
+    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) setPx(x, y, r, g, b)
+  }
+  const fillCircle = (cx: number, cy: number, rad: number, r: number, g: number, b: number) => {
+    const r2 = rad * rad
+    for (let y = Math.floor(cy - rad); y <= Math.ceil(cy + rad); y++) {
+      for (let x = Math.floor(cx - rad); x <= Math.ceil(cx + rad); x++) {
+        const dx = x - cx
+        const dy = y - cy
+        if (dx * dx + dy * dy <= r2) setPx(x, y, r, g, b)
+      }
+    }
+  }
+
+  // Cream paper background (#F5EAD0) and ink border (#2B1F17)
+  fillRect(0, 0, width, height, 0xf5, 0xea, 0xd0)
+  const bw = Math.max(2, Math.round(Math.min(width, height) * 0.03))
+  fillRect(0, 0, width, bw, 0x2b, 0x1f, 0x17)
+  fillRect(0, height - bw, width, bw, 0x2b, 0x1f, 0x17)
+  fillRect(0, 0, bw, height, 0x2b, 0x1f, 0x17)
+  fillRect(width - bw, 0, bw, height, 0x2b, 0x1f, 0x17)
+
+  // Baseline track in soft ink (#5B4636)
+  const trackY = Math.round(height * 0.72)
+  fillRect(Math.round(width * 0.1), trackY, Math.round(width * 0.8), Math.max(2, Math.round(height * 0.03)), 0x5b, 0x46, 0x36)
+
+  // Two geometric spheres with teal (#1E6B73) and gold (#E3AE3F) fills and ink outlines
+  const r1 = Math.max(4, Math.round(height * 0.18))
+  const r2 = Math.max(3, Math.round(height * 0.14))
+  const c1x = Math.round(width * 0.3)
+  const c2x = Math.round(width * 0.68)
+  const cy = Math.round(height * 0.48)
+  fillCircle(c1x, cy, r1 + 2, 0x2b, 0x1f, 0x17)
+  fillCircle(c1x, cy, r1, 0x1e, 0x6b, 0x73)
+  fillCircle(c2x, cy, r2 + 2, 0x2b, 0x1f, 0x17)
+  fillCircle(c2x, cy, r2, 0xe3, 0xae, 0x3f)
+
+  // Momentum vector arrows between spheres
+  const barH = Math.max(2, Math.round(height * 0.04))
+  const ax0 = c1x + r1 + 4
+  const ax1 = Math.round(width * 0.54)
+  if (ax1 > ax0) {
+    fillRect(ax0, cy - Math.floor(barH / 2), ax1 - ax0, barH, 0x2b, 0x1f, 0x17)
+    for (let i = 0; i < Math.max(3, Math.round(height * 0.07)); i++) {
+      fillRect(ax1 - i, cy - i, 2, i * 2 + 1, 0x2b, 0x1f, 0x17)
+    }
+  }
+
+  const raw = Buffer.alloc(height * (1 + width * 4))
+  for (let y = 0; y < height; y++) {
+    raw[y * (1 + width * 4)] = 0
+    rgba.copy(raw, y * (1 + width * 4) + 1, y * width * 4, (y + 1) * width * 4)
+  }
+
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(width, 0)
+  ihdr.writeUInt32BE(height, 4)
+  ihdr[8] = 8 // bit depth
+  ihdr[9] = 6 // RGBA
+  ihdr[10] = 0
+  ihdr[11] = 0
+  ihdr[12] = 0
+
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', deflateSync(raw)),
+    pngChunk('IEND', Buffer.alloc(0))
+  ])
+}
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(cond: () => boolean | Promise<boolean>, ms = 5000): Promise<boolean> {
@@ -75,7 +184,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
   const sets = () => js<{ ok: boolean; data: Row[] }>('window.fateqviz.db.listSets()')
   const folders = () => js<{ ok: boolean; data: { id: number; name: string }[] }>('window.fateqviz.db.listFolders()')
   const cards = (id: number) =>
-    js<{ ok: boolean; data: { term: string; definition: string; starred: 0 | 1 }[] }>(`window.fateqviz.db.listCards(${id})`)
+    js<{ ok: boolean; data: { id: number; term: string; definition: string; image_path: string | null; starred: 0 | 1 }[] }>(`window.fateqviz.db.listCards(${id})`)
   const homeLoaded = () => until(() => js<boolean>(`${q('home')}?.dataset.loaded === 'true'`))
   const editorLoaded = () => until(() => js<boolean>(`${q('editor')}?.dataset.loaded === 'true'`))
   const flashcardsLoaded = () => until(() => js<boolean>(`${q('flashcards')}?.dataset.loaded === 'true'`))
@@ -163,7 +272,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.upDisabledFirst = await js(`${row(0, 'card-up')}.disabled`)
     a.downDisabledLast = await js(`${row(TERMS.length - 1, 'card-down')}.disabled`)
     await focus('btn-back')
-    a.editorTabs = await tabs(42)
+    a.editorTabs = await tabs(52)
     win.setSize(800, 560)
     await wait(120)
     a.editorNoHorizOverflowMin = await js<boolean>('document.documentElement.scrollWidth <= window.innerWidth')
@@ -199,6 +308,31 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await termsAre(['T1', 'T3 edited', 'T5', 'T4'])
     await js(`${row(0, 'card-down')}.click()`)
     a.afterMoves = await termsAre(['T3 edited', 'T1', 'T5', 'T4'])
+
+    // Stage 11 part 1: Attach a valid PNG image to card 0 of Smoke set and verify thumbnail, media file, a11y, and 800x560 fit
+    const smokePngPath = join(app.getPath('userData'), 'smoke-card-image.png')
+    writeFileSync(smokePngPath, makeOriginalDiagramPng(48, 32))
+    setSmokeMediaDialogResolver(() => smokePngPath)
+    await js(`${row(0, 'card-add-image')}.click()`)
+    a.imageThumbLoaded = await until(() =>
+      js<boolean>(`(() => { const img = ${row(0, 'card-image-thumb')}; return !!img && img.complete && img.naturalWidth > 0 })()`)
+    )
+    const smokeSetId = (await sets()).data.find((x) => x.title === SET_TITLE)?.id
+    const card0ImagePath = smokeSetId != null ? (await cards(smokeSetId)).data[0]?.image_path ?? null : null
+    a.imageDbFilenameOk = typeof card0ImagePath === 'string' && /^img-[a-f0-9]{24}\.png$/.test(card0ImagePath)
+    a.imageCopiedToMediaDir =
+      typeof card0ImagePath === 'string' && existsSync(join(app.getPath('userData'), 'media', card0ImagePath))
+    a.imageNamesOk = await js<boolean>(
+      `[...document.querySelectorAll('[data-testid="card-row"] input, [data-testid="card-row"] button')].every(e => (e.getAttribute('aria-label') || '').length > 0)`
+    )
+    await js(`${row(0, 'card-def')}.focus()`)
+    a.editorImageTabs = await tabs(8)
+    win.setSize(800, 560)
+    await wait(120)
+    a.editorImageNoHorizOverflowMin = await js<boolean>('document.documentElement.scrollWidth <= window.innerWidth')
+    win.setSize(1000, 700)
+    await wait(120)
+    setSmokeMediaDialogResolver(null)
 
     // Stage 4: Flashcards mode (cards in set: ['T3 edited'/'D3', 'T1'/'D1', 'T5'/'D5', 'T4'/'D4'])
     const readMotion = () =>
@@ -243,10 +377,33 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.studyFrontBadge = await text('flashcard-side')
     a.expectedFrontBadge = S.sideFront
     a.studyNoBackHeaderOnFront = !(await exists('flashcard-back-header'))
+    a.studyNoImageOnTermFront = !(await exists('flashcard-image'))
     a.studyPrevDisabledAtStart = await js<boolean>(`${q('btn-prev')}.disabled`)
     a.studyNextEnabledAtStart = await js<boolean>(`!${q('btn-next')}.disabled`)
+    a.studySpeakEnabled = await js<boolean>(`!${q('btn-speak')}.disabled`)
 
-    // Flip with Space, verify back answer AND compact front-title header on flat paper
+    // Stage 11: verify btn-speak is Tab-reachable and does not flip the card when clicked on English front text
+    await focus('btn-prev')
+    a.studyTabs = await tabs(6)
+    await js(`(() => {
+      window.__smokeSpoken = []
+      const synth = window.speechSynthesis
+      if (synth && !window.__smokeOrigSpeak) {
+        window.__smokeOrigSpeak = synth.speak.bind(synth)
+        synth.speak = (u) => {
+          window.__smokeSpoken.push({ text: u.text, lang: u.lang })
+          setTimeout(() => { u.onend && u.onend(new Event('end')) }, 20)
+        }
+      }
+    })()`)
+    await click('btn-speak')
+    await wait(60)
+    a.studySpeakDidNotFlipCard = (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'front'
+    a.studySpeakEnResult = await js<{ spoken: { text: string; lang: string }[]; notice: boolean; noticeIcon: boolean }>(
+      `({ spoken: window.__smokeSpoken ?? [], notice: !!${q('tts-notice')}, noticeIcon: !!${q('tts-notice')}?.querySelector('svg') })`
+    )
+
+    // Flip with Space, verify back answer, compact front-title header, AND card image on definition side
     await focus('flashcard')
     await key('Space', ' ')
     a.studyFlippedWithSpace = await until(async () => (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'back')
@@ -254,6 +411,18 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.studyBackFrontTitle = await text('flashcard-front-title')
     a.studyBackBadge = await text('flashcard-side')
     a.expectedBackBadge = S.sideBack
+    a.studyBackImageLoaded = await until(() =>
+      js<boolean>(`(() => { const img = ${q('flashcard-image')}; return !!img && img.complete && img.naturalWidth > 0 })()`)
+    )
+
+    // Verify 800x560 fit on back side with card image + btn-speak visible
+    win.setSize(800, 560)
+    await wait(120)
+    a.studyBackImageFitsMinSize = await js<boolean>(
+      `['btn-study-back','flashcard','flashcard-image','btn-prev','btn-star','btn-speak','btn-next','study-hint'].every(id => { const r = document.querySelector('[data-testid="'+id+'"]')?.getBoundingClientRect(); return !!r && r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth }) && document.documentElement.scrollWidth <= window.innerWidth`
+    )
+    win.setSize(1000, 700)
+    await wait(120)
 
     // Navigate with Right and Left arrow keys (Electron sendInputEvent keyCodes: 'Right' / 'Left' -> DOM 'ArrowRight' / 'ArrowLeft')
     await key('Right')
@@ -270,9 +439,13 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('btn-front-side')
     a.studyDefFirstPressed = await js<boolean>(`${q('btn-front-side')}?.getAttribute('aria-pressed') === 'true'`)
     a.studyDefFirstFront = (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'front' && (await text('flashcard-text')) === 'D3'
+    a.studyDefFirstFrontImageLoaded = await until(() =>
+      js<boolean>(`(() => { const img = ${q('flashcard-image')}; return !!img && img.complete && img.naturalWidth > 0 })()`)
+    )
     await click('flashcard')
     await until(async () => (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'back')
     a.studyDefFirstBack = (await text('flashcard-front-title')) === 'D3' && (await text('flashcard-text')) === 'T3 edited'
+    a.studyDefFirstBackNoImage = !(await exists('flashcard-image'))
     await click('btn-front-side')
     a.studyTermFirstRestored =
       (await js<boolean>(`${q('btn-front-side')}?.getAttribute('aria-pressed') === 'false'`)) &&
@@ -328,7 +501,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     win.setSize(800, 560)
     await wait(120)
     a.studyFitsMinSize = await js<boolean>(
-      `['btn-study-back','flashcard','btn-prev','btn-star','btn-next','study-hint'].every(id => { const r = document.querySelector('[data-testid="'+id+'"]')?.getBoundingClientRect(); return !!r && r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth })`
+      `['btn-study-back','flashcard','btn-prev','btn-star','btn-speak','btn-next','study-hint'].every(id => { const r = document.querySelector('[data-testid="'+id+'"]')?.getBoundingClientRect(); return !!r && r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth }) && document.documentElement.scrollWidth <= window.innerWidth`
     )
     win.setSize(1000, 700)
     await wait(120)
@@ -340,6 +513,70 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await flashcardsLoaded()
     await click('btn-study-back')
     a.studyBackBtnReturned = (await waitFor('editor')) && (await editorLoaded())
+
+    // Stage 11 part 2: Russian TTS voice selection + explicit missing-voice notice check in real renderer
+    await setValue(q('add-term'), 'Привет мир')
+    await setValue(q('add-def'), 'Hello world')
+    await click('add-submit')
+    await until(async () => (await count('card-row')) === 5)
+    await click('btn-study')
+    await waitFor('flashcards')
+    await flashcardsLoaded()
+    for (let i = 0; i < 4; i++) await click('btn-next')
+    await until(async () => (await text('study-progress')) === '5 / 5')
+    await js(`(() => {
+      window.__smokeSpokenRu = []
+      const synth = window.speechSynthesis
+      if (synth) {
+        if (!window.__smokeOrigSpeak) window.__smokeOrigSpeak = synth.speak.bind(synth)
+        synth.speak = (u) => {
+          window.__smokeSpokenRu.push({ text: u.text, lang: u.lang })
+          setTimeout(() => { u.onend && u.onend(new Event('end')) }, 20)
+        }
+      }
+    })()`)
+    await click('btn-speak')
+    await wait(60)
+    a.studySpeakRuNativeResult = await js<{ spoken: { text: string; lang: string }[]; notice: boolean; noticeIcon: boolean }>(
+      `({ spoken: window.__smokeSpokenRu ?? [], notice: !!${q('tts-notice')}, noticeIcon: !!${q('tts-notice')}?.querySelector('svg') })`
+    )
+
+    // Explicitly verify missing-lang-voice notice path (English-only voice list for Russian text)
+    await js(`(() => {
+      const synth = window.speechSynthesis
+      if (synth) {
+        window.__smokeOrigGetVoices = synth.getVoices.bind(synth)
+        synth.getVoices = () => [{ voiceURI: 'mock-en', name: 'Mock English', lang: 'en-US', localService: true, default: true }]
+      }
+    })()`)
+    await click('btn-speak')
+    a.studyTtsMissingNoticeShown = await waitFor('tts-notice')
+    a.studyTtsMissingNoticeText = await text('tts-notice')
+    a.expectedTtsMissingRuNotice = S.ttsErrMissingRuVoice
+    a.studyTtsMissingNoticeIcon = await js<boolean>(`!!${q('tts-notice')}?.querySelector('svg')`)
+
+    // Flipping to English back side clears notice, and speaking invokes en-US
+    await click('flashcard')
+    await until(async () => (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'back')
+    a.studyTtsNoticeClearedOnFlip = !(await exists('tts-notice'))
+    await js(`window.__smokeSpokenRu = []`)
+    await click('btn-speak')
+    await wait(60)
+    a.studySpeakEnWithMockVoice = await js<{ text: string; lang: string }[]>(`window.__smokeSpokenRu ?? []`)
+
+    // Restore speechSynthesis methods, return to editor, and delete temporary 5th card
+    await js(`(() => {
+      const synth = window.speechSynthesis
+      if (synth) {
+        if (window.__smokeOrigGetVoices) { synth.getVoices = window.__smokeOrigGetVoices; delete window.__smokeOrigGetVoices }
+        if (window.__smokeOrigSpeak) { synth.speak = window.__smokeOrigSpeak; delete window.__smokeOrigSpeak }
+      }
+    })()`)
+    await click('btn-study-back')
+    await waitFor('editor')
+    await editorLoaded()
+    await js(`${row(4, 'card-delete')}.click()`)
+    await until(async () => (await count('card-row')) === 4)
 
     // Stage 5: Learn mode (4 cards: ['T3 edited'/'D3', 'T1'/'D1', 'T5'/'D5', 'T4'/'D4'])
     a.learnEnabled = await js<boolean>(`!${q('btn-learn')}.disabled`)
@@ -1090,16 +1327,38 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     b.terms = await terms()
     b.defs = await defs()
 
-    // Stage 4 persistence: open Flashcards in launch 2 and verify star on card 0 persisted across restart
+    // Stage 11 persistence: verify card 0 image still renders in SetEditor and Flashcards after restart
+    b.persistedEditorThumbLoaded = await until(() =>
+      js<boolean>(`(() => { const img = ${row(0, 'card-image-thumb')}; return !!img && img.complete && img.naturalWidth > 0 })()`)
+    )
+    const launch2SmokeSetId = (await sets()).data.find((s) => s.title === SET_TITLE)?.id
+    const persistedImgPath = launch2SmokeSetId != null ? (await cards(launch2SmokeSetId)).data[0]?.image_path ?? null : null
+    b.persistedImageFileExists =
+      typeof persistedImgPath === 'string' && existsSync(join(app.getPath('userData'), 'media', persistedImgPath))
+
+    // Stage 4 & 11 persistence: open Flashcards in launch 2 and verify star and image on card 0 persisted across restart
     await click('btn-study')
     b.studyReopened = (await waitFor('flashcards')) && (await flashcardsLoaded())
     b.persistedStarPressed = await js<boolean>(`${q('btn-star')}?.getAttribute('aria-pressed') === 'true'`)
+    await click('flashcard')
+    await until(async () => (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'back')
+    b.persistedFlashcardImageLoaded = await until(() =>
+      js<boolean>(`(() => { const img = ${q('flashcard-image')}; return !!img && img.complete && img.naturalWidth > 0 })()`)
+    )
     await key('Right')
     await until(async () => (await text('study-progress')) === '2 / 4')
     b.secondCardUnstarred = await js<boolean>(`${q('btn-star')}?.getAttribute('aria-pressed') === 'false'`)
     await click('btn-study-back')
     await waitFor('editor')
     await editorLoaded()
+
+    // Stage 11: remove image via card-remove-image and verify thumb gone, DB image_path null, orphan file deleted
+    await js(`${row(0, 'card-remove-image')}.click()`)
+    b.imageRemovedFromEditor = (await until(() => js<boolean>(`!${row(0, 'card-image-thumb')} && !!${row(0, 'card-add-image')}`)))
+    b.imageRemovedInDb =
+      launch2SmokeSetId != null && (await cards(launch2SmokeSetId)).data[0]?.image_path === null
+    b.imageOrphanFileRemoved =
+      typeof persistedImgPath === 'string' && !existsSync(join(app.getPath('userData'), 'media', persistedImgPath))
 
     // Stage 10 persistence: open Match in launch 2 and verify persisted best time from launch 1
     await click('btn-match')
@@ -1163,7 +1422,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
       confirmBody.includes(folderCountLabel(1, lang)) &&
       confirmBody.includes(setCountLabel(4, lang)) &&
       confirmBody.includes(cardCountLabel(24, lang)) &&
-      confirmBody.includes(mediaCountLabel(0, lang))
+      confirmBody.includes(mediaCountLabel(1, lang))
     c.confirmButtonText = await text('confirm-ok')
     c.expectedConfirmButtonText = S.backupConfirmBtn
 
@@ -1187,14 +1446,22 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     const restoredSmokeCards = restoredSmoke ? (await cards(restoredSmoke.id)).data : []
     c.restoredSmokeCards = restoredSmokeCards.map((x) => ({ term: x.term, definition: x.definition, starred: x.starred }))
 
-    // Verify starred === 1 also renders in Flashcards UI
+    // Verify starred === 1 and card image also render cleanly in SetEditor and Flashcards UI after clean restore
     await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.includes(${JSON.stringify(SET_TITLE)})).click()`)
     await waitFor('editor')
     await editorLoaded()
+    c.restoredEditorThumbLoaded = await until(() =>
+      js<boolean>(`(() => { const img = ${row(0, 'card-image-thumb')}; return !!img && img.complete && img.naturalWidth > 0 })()`)
+    )
     await click('btn-study')
     await waitFor('flashcards')
     await flashcardsLoaded()
     c.restoredStarPressed = await js<boolean>(`${q('btn-star')}?.getAttribute('aria-pressed') === 'true'`)
+    await click('flashcard')
+    await until(async () => (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'back')
+    c.restoredFlashcardImageLoaded = await until(() =>
+      js<boolean>(`(() => { const img = ${q('flashcard-image')}; return !!img && img.complete && img.naturalWidth > 0 })()`)
+    )
 
     // Verify pre-restore safety backup copy exists in <dataDir>/backups
     const backupsDir = join(app.getPath('userData'), 'backups')
@@ -1590,6 +1857,33 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await js('document.activeElement?.blur()')
     await shot(dir, 'stage10-match-board.png')
 
+    // Stage 11 screenshots: editor with card image thumbnail + controls, and Flashcards back showing card image + TTS button
+    await click('btn-match-back')
+    await waitFor('editor')
+    await editorLoaded()
+    const shotPngPath = join(app.getPath('userData'), 'shot-impulse-diagram.png')
+    writeFileSync(shotPngPath, makeOriginalDiagramPng(280, 150))
+    setSmokeMediaDialogResolver(() => shotPngPath)
+    await js(`${row(0, 'card-add-image')}.click()`)
+    await until(() =>
+      js<boolean>(`(() => { const img = ${row(0, 'card-image-thumb')}; return !!img && img.complete && img.naturalWidth > 0 })()`)
+    )
+    setSmokeMediaDialogResolver(null)
+    await js(`(() => { const h = document.querySelector('.section-title'); if (h) h.scrollIntoView({ block: 'start' }) })()`)
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage11-editor-image.png')
+
+    await click('btn-study')
+    await waitFor('flashcards')
+    await flashcardsLoaded()
+    await click('flashcard')
+    await until(async () => (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'back')
+    await until(() =>
+      js<boolean>(`(() => { const img = ${q('flashcard-image')}; return !!img && img.complete && img.naturalWidth > 0 })()`)
+    )
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage11-flashcard-image-tts.png')
+
     void S
     return { dir, tiles: 7 }
   }
@@ -1657,6 +1951,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
       r.crash = String(e)
     } finally {
       setSmokeDialogResolver(null)
+      setSmokeMediaDialogResolver(null)
       if (wc.debugger.isAttached()) {
         await wc.debugger.sendCommand('Emulation.setFocusEmulationEnabled', { enabled: false }).catch(() => undefined)
         wc.debugger.detach()

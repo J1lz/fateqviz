@@ -1,8 +1,9 @@
-import type { BackupApi, DbApi } from '../shared/dbTypes'
+import type { BackupApi, DbApi, MediaApi } from '../shared/dbTypes'
 
 export interface FateqvizApi {
   db: DbApi
   backup: BackupApi
+  media: MediaApi
   minimize(): void
   toggleMaximize(): void
   close(): void

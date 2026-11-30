@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SetWithCount } from '../../../shared/dbTypes'
-import { t } from '../../strings'
+import { cardImageUrl } from '../../../shared/media'
+import { lang, t } from '../../strings'
 import { callApi, mapError } from '../sets/draft'
 import { ErrorNote } from '../sets/Modal'
 import '../sets/sets.css'
@@ -19,6 +20,7 @@ import {
   updateCardStar,
   type FlashcardsState
 } from './flashcardsState'
+import { useTts, type TtsNoticeKind } from './useTts'
 
 const STAR_PATH = 'M12 1.5l3 6.9 7.4.7-5.6 4.9 1.7 7.3L12 17.5l-6.5 3.8 1.7-7.3-5.6-4.9 7.4-.7z'
 
@@ -33,8 +35,14 @@ export function FlashcardsPage({ setId, onBack }: { setId: number; onBack: () =>
   const [session, setSession] = useState<StudySession | null>(null)
   const [error, setError] = useState<string | null>(null)
   const cardRef = useRef<HTMLDivElement>(null)
-  const backRef = useRef(onBack)
-  backRef.current = onBack
+  const tts = useTts(lang)
+  const handleBack = useCallback(() => {
+    tts.stop()
+    tts.clearNotice()
+    onBack()
+  }, [onBack, tts.clearNotice, tts.stop])
+  const backRef = useRef(handleBack)
+  backRef.current = handleBack
 
   useEffect(() => {
     void (async () => {
@@ -144,6 +152,16 @@ export function FlashcardsPage({ setId, onBack }: { setId: number; onBack: () =>
   const frontIsLong = faces ? faces.prompt.length > 140 : false
   const backIsLong = faces ? faces.answer.length > 140 : false
   const motionClass = session && session.dir !== 'none' ? ` fcard__motion--${session.dir}` : ''
+  const imageUrl = card ? cardImageUrl(card.image_path) : null
+  const showImageOnFront = Boolean(imageUrl && state && !state.termFirst)
+  const showImageOnBack = Boolean(imageUrl && state && state.termFirst)
+  const visibleText = faces ? (state?.flipped ? faces.answer : faces.prompt) : ''
+  const ttsNoticeText = ttsNoticeMessage(tts.notice)
+
+  useEffect(() => {
+    tts.stop()
+    tts.clearNotice()
+  }, [card?.id, state?.flipped, state?.termFirst, state?.shuffled, setId, tts.clearNotice, tts.stop])
 
   return (
     <div className="stage study-stage page-enter" data-testid="flashcards" data-loaded={loaded}>
@@ -151,7 +169,7 @@ export function FlashcardsPage({ setId, onBack }: { setId: number; onBack: () =>
       <div className="stage__body study__body">
         <header className="study__head">
           <div className="study__head-left">
-            <button type="button" className="btn" data-testid="btn-study-back" onClick={onBack}>
+            <button type="button" className="btn" data-testid="btn-study-back" onClick={handleBack}>
               ← {t.studyBack}
             </button>
           </div>
@@ -178,7 +196,7 @@ export function FlashcardsPage({ setId, onBack }: { setId: number; onBack: () =>
         {loaded && total === 0 && (
           <div className="empty" data-testid="study-empty">
             <p className="empty__title">{t.noCards}</p>
-            <button type="button" className="btn btn--primary" onClick={onBack}>
+            <button type="button" className="btn btn--primary" onClick={handleBack}>
               ← {t.studyBack}
             </button>
           </div>
@@ -244,9 +262,19 @@ export function FlashcardsPage({ setId, onBack }: { setId: number; onBack: () =>
                               {state.termFirst ? t.term : t.definition}
                             </span>
                           </div>
-                          <div className="fcard__body">
+                          <div className={`fcard__body${showImageOnFront ? ' fcard__body--with-image' : ''}`}>
+                            {showImageOnFront && imageUrl && (
+                              <div className="fcard__media">
+                                <img
+                                  className="fcard__image"
+                                  data-testid={!state.flipped ? 'flashcard-image' : undefined}
+                                  src={imageUrl}
+                                  alt={`${t.cardImageAlt}: ${card.term}`}
+                                />
+                              </div>
+                            )}
                             <p
-                              className={`fcard__text${frontIsLong ? ' fcard__text--long' : ''}`}
+                              className={`fcard__text${frontIsLong ? ' fcard__text--long' : ''}${showImageOnFront ? ' fcard__text--with-image' : ''}`}
                               data-testid={!state.flipped ? 'flashcard-text' : undefined}
                             >
                               {faces.prompt}
@@ -274,9 +302,19 @@ export function FlashcardsPage({ setId, onBack }: { setId: number; onBack: () =>
                               {t.sideBack}
                             </span>
                           </div>
-                          <div className="fcard__body">
+                          <div className={`fcard__body${showImageOnBack ? ' fcard__body--with-image' : ''}`}>
+                            {showImageOnBack && imageUrl && (
+                              <div className="fcard__media">
+                                <img
+                                  className="fcard__image"
+                                  data-testid={state.flipped ? 'flashcard-image' : undefined}
+                                  src={imageUrl}
+                                  alt={`${t.cardImageAlt}: ${card.term}`}
+                                />
+                              </div>
+                            )}
                             <p
-                              className={`fcard__text fcard__text--back${backIsLong ? ' fcard__text--long' : ''}`}
+                              className={`fcard__text fcard__text--back${backIsLong ? ' fcard__text--long' : ''}${showImageOnBack ? ' fcard__text--with-image' : ''}`}
                               data-testid={state.flipped ? 'flashcard-text' : undefined}
                             >
                               {faces.answer}
@@ -314,6 +352,17 @@ export function FlashcardsPage({ setId, onBack }: { setId: number; onBack: () =>
               </button>
               <button
                 type="button"
+                className={`btn study__speak-btn${tts.speaking ? ' study__speak-btn--active' : ''}`}
+                data-testid="btn-speak"
+                aria-pressed={tts.speaking}
+                aria-label={tts.speaking ? t.stopSpeaking : t.speak}
+                onClick={() => tts.speak(visibleText)}
+              >
+                <SpeakerIcon speaking={tts.speaking} />
+                <span>{tts.speaking ? t.stopSpeaking : t.speak}</span>
+              </button>
+              <button
+                type="button"
                 className="btn btn--primary study__nav-btn"
                 data-testid="btn-next"
                 disabled={!canNext(state)}
@@ -323,11 +372,45 @@ export function FlashcardsPage({ setId, onBack }: { setId: number; onBack: () =>
               </button>
             </div>
 
+            {ttsNoticeText && (
+              <p className="study__tts-notice" role="status" data-testid="tts-notice">
+                <TtsNoticeIcon />
+                <span>{ttsNoticeText}</span>
+              </p>
+            )}
+
             <p className="study__hint" data-testid="study-hint">{t.studyKeysHint}</p>
           </>
         )}
       </div>
     </div>
+  )
+}
+
+function ttsNoticeMessage(kind: TtsNoticeKind | null): string | null {
+  if (kind === 'unsupported') return t.ttsErrUnsupported
+  if (kind === 'no-voices') return t.ttsErrNoVoices
+  if (kind === 'missing-ru-voice') return t.ttsErrMissingRuVoice
+  if (kind === 'missing-en-voice') return t.ttsErrMissingEnVoice
+  return null
+}
+
+function SpeakerIcon({ speaking }: { speaking: boolean }) {
+  return (
+    <svg className="study__speak-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+      <path className="study__speak-cone" d="M4 9.5h4.2L13 5.5v13l-4.8-4H4z" />
+      <path d="M16.2 9.2a4 4 0 0 1 0 5.6" />
+      {speaking && <path d="M18.8 6.6a7.6 7.6 0 0 1 0 10.8" />}
+    </svg>
+  )
+}
+
+function TtsNoticeIcon() {
+  return (
+    <svg className="study__tts-icon" viewBox="0 0 20 20" aria-label={t.ttsNoticeIcon} focusable="false">
+      <circle cx="10" cy="10" r="8" />
+      <path d="M10 6.5v4.5M10 13.8h.01" />
+    </svg>
   )
 }
 

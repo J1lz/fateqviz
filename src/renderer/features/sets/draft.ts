@@ -24,6 +24,11 @@ export function mapError(raw: string, s: Strings): string {
   if (/^definition must not be empty/.test(raw)) return s.errDefEmpty
   if (/is longer than/.test(raw)) return s.errTooLong
   if (/not found$/.test(raw)) return s.errNotFound
+  if (/Image file is too large/i.test(raw)) return s.errImageTooLarge
+  if (/Unsupported image format|not a valid PNG|does not match its extension|Image file is empty|Selected image/i.test(raw)) {
+    return s.errImageInvalid
+  }
+  if (/^Media error$/.test(raw)) return s.errMedia
   return s.dbError
 }
 

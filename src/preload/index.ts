@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { BackupApi, DbApi } from '../shared/dbTypes'
+import type { BackupApi, DbApi, MediaApi } from '../shared/dbTypes'
 
 // Fixed channel per named method; the renderer can never choose a channel or send SQL.
 const db: DbApi = {
@@ -36,9 +36,15 @@ const backup: BackupApi = {
   cancelRestore: (token) => ipcRenderer.invoke('backup:cancelRestore', token)
 }
 
+const media: MediaApi = {
+  pickCardImage: (cardId) => ipcRenderer.invoke('media:pickCardImage', cardId),
+  removeCardImage: (cardId) => ipcRenderer.invoke('media:removeCardImage', cardId)
+}
+
 contextBridge.exposeInMainWorld('fateqviz', {
   db,
   backup,
+  media,
   minimize: () => ipcRenderer.send('win:minimize'),
   toggleMaximize: () => ipcRenderer.send('win:toggle-maximize'),
   close: () => ipcRenderer.send('win:close'),

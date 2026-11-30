@@ -81,8 +81,30 @@ const touchSet = (db: Db, setId: number) => db.prepare('UPDATE sets SET updated_
 export function listCards(db: Db, setId: number): Card[] {
   return db.prepare('SELECT id, set_id, position, term, definition, image_path, starred FROM cards WHERE set_id = ? ORDER BY position').all(setId) as Card[]
 }
-function getCard(db: Db, id: number): Card {
+export function getCard(db: Db, id: number): Card {
   return must(db.prepare('SELECT id, set_id, position, term, definition, image_path, starred FROM cards WHERE id = ?').get(id) as Card | undefined, 'Card')
+}
+export function setCardImage(db: Db, cardId: number, imagePath: string | null): { card: Card; previousImagePath: string | null } {
+  return db.transaction(() => {
+    const prev = getCard(db, cardId)
+    db.prepare('UPDATE cards SET image_path = ? WHERE id = ?').run(imagePath, cardId)
+    touchSet(db, prev.set_id)
+    return { card: getCard(db, cardId), previousImagePath: prev.image_path }
+  })()
+}
+export function getCardImagePath(db: Db, cardId: number): string | null {
+  const row = db.prepare('SELECT image_path FROM cards WHERE id = ?').get(cardId) as { image_path: string | null } | undefined
+  return row?.image_path ?? null
+}
+export function listSetImagePaths(db: Db, setId: number): string[] {
+  const rows = db
+    .prepare('SELECT DISTINCT image_path FROM cards WHERE set_id = ? AND image_path IS NOT NULL')
+    .all(setId) as { image_path: string }[]
+  return rows.map((r) => r.image_path)
+}
+export function countCardsByImagePath(db: Db, imagePath: string): number {
+  const row = db.prepare('SELECT COUNT(*) AS n FROM cards WHERE image_path = ?').get(imagePath) as { n: number }
+  return row.n
 }
 export function addCard(db: Db, setId: number, c: { term: string; definition: string; starred?: 0 | 1 }): Card {
   return db.transaction(() => {

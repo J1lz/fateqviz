@@ -95,6 +95,13 @@ export interface BackupApi {
   cancelRestore(token: string): Promise<Result<null>>
 }
 
+export type PickCardImageResult = { canceled: true } | { canceled: false; card: Card }
+
+export interface MediaApi {
+  pickCardImage(cardId: number): Promise<Result<PickCardImageResult>>
+  removeCardImage(cardId: number): Promise<Result<Card>>
+}
+
 export interface DueSummary {
   totalDue: number
   totalCards: number

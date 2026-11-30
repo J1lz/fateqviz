@@ -41,6 +41,7 @@ export function SetEditor({
   const [addError, setAddError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
   const [exporting, setExporting] = useState(false)
+  const [busyImageId, setBusyImageId] = useState<number | null>(null)
   const termRef = useRef<HTMLInputElement>(null)
   const folderRef = useRef<number | null | undefined>(undefined)
 
@@ -119,6 +120,34 @@ export function SetEditor({
   const move = async (id: number, dir: 'up' | 'down') => {
     const list = await enqueue(() => api().moveCard(id, dir))
     if (list) setCards(list)
+  }
+  const pickImage = async (id: number) => {
+    if (document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement) {
+      document.activeElement.blur()
+    }
+    setBusyImageId(id)
+    try {
+      const res = await enqueue(() => window.fateqviz.media.pickCardImage(id))
+      if (res && !res.canceled) {
+        setCards((cs) => cs.map((x) => (x.id === id ? res.card : x)))
+      }
+    } finally {
+      setBusyImageId((cur) => (cur === id ? null : cur))
+    }
+  }
+  const removeImage = async (id: number) => {
+    if (document.activeElement instanceof HTMLInputElement || document.activeElement instanceof HTMLTextAreaElement) {
+      document.activeElement.blur()
+    }
+    setBusyImageId(id)
+    try {
+      const updated = await enqueue(() => window.fateqviz.media.removeCardImage(id))
+      if (updated) {
+        setCards((cs) => cs.map((x) => (x.id === id ? updated : x)))
+      }
+    } finally {
+      setBusyImageId((cur) => (cur === id ? null : cur))
+    }
   }
   const refreshDue = useCallback(async () => {
     const d = await callApi(api().getDueSummary())
@@ -301,7 +330,19 @@ export function SetEditor({
           {cards.length === 0 && <p className="panel">{t.noCards}</p>}
           <ol className="cards">
             {cards.map((c, i) => (
-              <CardRow key={c.id} card={c} n={i + 1} first={i === 0} last={i === cards.length - 1} onSave={saveCard} onMove={move} onDelete={del} />
+              <CardRow
+                key={c.id}
+                card={c}
+                n={i + 1}
+                first={i === 0}
+                last={i === cards.length - 1}
+                imageBusy={busyImageId === c.id}
+                onSave={saveCard}
+                onMove={move}
+                onDelete={del}
+                onPickImage={pickImage}
+                onRemoveImage={removeImage}
+              />
             ))}
           </ol>
           <form className="panel addform" onSubmit={(e) => { e.preventDefault(); void add() }}>

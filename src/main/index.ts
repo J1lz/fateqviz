@@ -1,7 +1,9 @@
-import { app, BrowserWindow, ipcMain, session } from 'electron'
+import { app, BrowserWindow, ipcMain, protocol, session } from 'electron'
 import { join } from 'node:path'
 import { APP_NAME } from '../shared/appName'
+import { MEDIA_PROTOCOL } from '../shared/media'
 import { registerBackupIpc } from './backupIpc'
+import { registerMediaIpc, registerMediaProtocol } from './mediaIpc'
 import { runSmoke } from './smoke'
 import { closeDb, openAppDb } from './db/connection'
 import { registerDbIpc } from './db/ipc'
@@ -10,6 +12,18 @@ import { resolveDataDir } from './dataDir'
 const devUrl = process.env['ELECTRON_RENDERER_URL']
 const smoke = process.env['FATEQVIZ_SMOKE'] === '1'
 const blocked: string[] = []
+
+protocol.registerSchemesAsPrivileged([
+  {
+    scheme: MEDIA_PROTOCOL,
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: false,
+      bypassCSP: false
+    }
+  }
+])
 
 // Test/smoke override only. Must run before app 'ready' so Chromium caches land in the same folder.
 // A smoke run without FATEQVIZ_DATA_DIR exits here, before any database, window or file is created.
@@ -22,9 +36,9 @@ try {
   process.exit(2)
 }
 
-// Only local files and (in dev) the Vite dev server may be loaded. Everything else is cancelled.
+// Only local files, local card media protocol, and (in dev) the Vite dev server may be loaded. Everything else is cancelled.
 function isAllowed(url: string): boolean {
-  if (/^(file|devtools|data|blob):/.test(url)) return true
+  if (/^(file|devtools|data|blob|fateqviz-media):/.test(url)) return true
   return !!devUrl && new URL(url).host === new URL(devUrl).host
 }
 
@@ -94,12 +108,12 @@ app.whenReady().then(() => {
     if (!ok) blocked.push(details.url)
     cb({ cancel: !ok })
   })
-  openAppDb(app.getPath('userData'))
-  registerDbIpc() // once, not per window
-  registerBackupIpc(
-    () => app.getPath('userData'),
-    () => app.getVersion()
-  )
+  const getDataDir = () => app.getPath('userData')
+  openAppDb(getDataDir())
+  registerMediaProtocol(getDataDir)
+  registerDbIpc(getDataDir) // once, not per window
+  registerMediaIpc(getDataDir)
+  registerBackupIpc(getDataDir, () => app.getVersion())
   createWindow()
 })
 

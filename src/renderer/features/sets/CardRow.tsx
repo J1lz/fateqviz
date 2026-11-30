@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Card } from '../../../shared/dbTypes'
 import { t } from '../../strings'
 import { cardEdit } from './draft'
+import { CardImageControl } from './imageControl'
 import { ErrorNote } from './Modal'
 
 const Icon = ({ d }: { d: string }) => (
@@ -15,12 +16,15 @@ interface Props {
   n: number
   first: boolean
   last: boolean
+  imageBusy?: boolean
   onSave: (id: number, term: string, definition: string) => void
   onMove: (id: number, dir: 'up' | 'down') => void
   onDelete: (id: number) => void
+  onPickImage: (id: number) => void
+  onRemoveImage: (id: number) => void
 }
 
-export function CardRow({ card, n, first, last, onSave, onMove, onDelete }: Props) {
+export function CardRow({ card, n, first, last, imageBusy = false, onSave, onMove, onDelete, onPickImage, onRemoveImage }: Props) {
   const [term, setTerm] = useState(card.term)
   const [definition, setDefinition] = useState(card.definition)
   const [error, setError] = useState<string | null>(null)
@@ -82,6 +86,13 @@ export function CardRow({ card, n, first, last, onSave, onMove, onDelete }: Prop
           onKeyDown={enter}
         />
       </div>
+      <CardImageControl
+        imagePath={card.image_path}
+        n={n}
+        busy={imageBusy}
+        onPick={() => onPickImage(card.id)}
+        onRemove={() => onRemoveImage(card.id)}
+      />
       <div className="crow__actions">
         <button type="button" className="icon-btn" data-testid="card-up" aria-label={`${t.moveUp} ${n}`} disabled={first} onClick={() => onMove(card.id, 'up')}>
           <Icon d="M3 10l5-5 5 5" />

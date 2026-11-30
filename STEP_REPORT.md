@@ -1,3 +1,61 @@
+# Этап 11: изображения на карточках и озвучивание (TTS)
+
+## Что сделано
+- **Локальное хранилище изображений, безопасность и протокол (`src/shared/media.ts`, `src/main/media.ts`, `src/main/mediaIpc.ts`, `src/main/db/repo.ts`, `src/main/db/ipc.ts`, `src/main/index.ts`, `src/shared/dbTypes.ts`, `src/preload/index.ts`, `src/renderer/global.d.ts`, `src/renderer/index.html`)**:
+  - Новая миграция БД не добавлялась: использована существующая колонка `cards.image_path` из миграции 1 и существующая архивация `<dataDir>/media/` в `src/main/backup.ts`. Новые npm-зависимости не добавлялись (`package.json` и `THIRD-PARTY-NOTICES.md` не изменялись).
+  - Картинки карточек копируются в `<dataDir>/media/` под плоскими безопасными именами `img-<24-hex>.<ext>` (совместимы с `validateSafeRelPath` в `backup.ts`, без слешей и `..`). Принимаются только PNG, JPEG, WebP и GIF до 5 МБ (`MAX_IMAGE_BYTES = 5 * 1024 * 1024`) с проверкой магических байтов (`PNG`, `JPEG`, `GIF87a`/`GIF89a`, `RIFF....WEBP`) и соответствия расширению; SVG, HTML, пустые/битые и превышающие лимит файлы отклоняются с понятной ошибкой валидации.
+  - В `preload` открыт узкий типизированный API `window.fateqviz.media` из двух именованных методов: `pickCardImage(cardId)` и `removeCardImage(cardId)`. Выбор файла происходит строго в main-процессе через `dialog.showOpenDialog` (или main-only smoke-хук `setSmokeMediaDialogResolver`, активный только при `FATEQVIZ_SMOKE=1` с проверкой границ `FATEQVIZ_DATA_DIR`).
+  - В `src/main/db/repo.ts` добавлены чистые SQLite-помощники без файловых побочных эффектов (`setCardImage`, `getCard`, `getCardImagePath`, `listSetImagePaths`, `countCardsByImagePath`). `setCardImage` используется только в main-процессе и не открыт в `window.fateqviz.db` (`DB_METHODS` остался 22).
+  - Реализована безопасная очистка осиротевших файлов (`cleanupOrphanMedia`) при замене/удалении изображения карточки, а также при `db:deleteCard` и `db:deleteSet` в `src/main/db/ipc.ts`: файл удаляется с диска только если на него больше не ссылается ни одна строка в `cards`.
+  - Зарегистрирован пользовательский read-only протокол `fateqviz-media://card/<filename>` (`protocol.registerSchemesAsPrivileged` до `app.whenReady()` и `protocol.handle` внутри `app.whenReady()`): разрешает только `GET`, хост `card` и плоские безопасные имена, отдает точный `Content-Type` и `X-Content-Type-Options: nosniff`. В `src/main/index.ts` протокол добавлен в `isAllowed`, в `src/renderer/index.html` обновлен `img-src 'self' data: fateqviz-media:` при сохранении строгого офлайн-CSP (`default-src 'none'`, `connect-src 'none'`, `script-src 'self'`, `font-src 'self'`).
+- **Чистая логика TTS и React-хук (`src/shared/tts.ts`, `src/renderer/features/study/useTts.ts`)**:
+  - Реализованы `detectTextLang(text, fallbackLang)` (сравнение числа кириллических `\u0400-\u04FF` и латинских `A-Za-z` букв с фолбэком) и `selectVoiceForText(text, voices, options)` (поддержка `preferredVoiceUri`, нормализация `_` -> `-`, приоритет точной локали + `localService === true`, статусы `'ok' | 'no-voices' | 'missing-lang-voice'`).
+  - Реализован хук `useTts` вокруг `window.speechSynthesis`: подписка на `voiceschanged`, остановка при повторном клике и при смене карточки/стороны/размонтировании, безопасная обработка отсутствующих голосов без сетевых вызовов.
+- **UI редактора и карточек изучения (`src/renderer/features/sets/imageControl.tsx`, `CardRow.tsx`, `SetEditor.tsx`, `draft.ts`, `sets.css`, `src/renderer/features/study/FlashcardsPage.tsx`, `flashcards.css`, `src/renderer/strings.ts`)**:
+  - В каждую строку `CardRow` добавлен `CardImageControl`: при отсутствии картинки кнопка `card-add-image` с SVG-иконкой; при наличии картинки миниатюра `card-image-thumb` в рамке на плоской бумаге `--color-paper` и кнопки замены (`card-replace-image`) и удаления (`card-remove-image`). Действия с картинками проходят через очередь `enqueue` в `SetEditor`, ошибки маппятся в `ErrorNote`.
+  - В `FlashcardsPage` изображение `flashcard-image` отображается на стороне определения (на обратной при `termFirst`, на лицевой при `definitionFirst`) в рамке на плоской бумаге с ограничением высоты, сохраняя читаемость и 3D-переворот на `800x560`.
+  - В панель управления `FlashcardsPage` (вне поверхности клика переворота) добавлена кнопка озвучивания `btn-speak` (`aria-pressed`) с оригинальной SVG-иконкой динамика; при отсутствии голоса Windows для определенного языка показывается встроенное уведомление `tts-notice` с SVG-иконкой на плоской бумаге.
+  - Все новые строки, `aria-label`, ошибки и уведомления добавлены в `src/renderer/strings.ts` на EN и RU с паритетом ключей; стили используют только токены `tokens.css`.
+- **Тесты (`tests/tts.test.ts`, `tests/media.test.ts`, `src/main/smoke.ts`, `tests/smoke.test.ts`)**:
+  - Добавлен `tests/tts.test.ts` (10 тестов): `detectTextLang` и `selectVoiceForText` (RU/EN, смешанный текст, цифры с фолбэком, приоритет `localService`, `preferredVoiceUri`, `missing-lang-voice`, `no-voices`).
+  - Добавлен `tests/media.test.ts` (7 тестов): магические байты PNG/JPEG/WebP/GIF, отклонение SVG/HTML/текста/обрезанного заголовка/несовпадения расширения/пустого файла/`> 5 МБ`, защита от path traversal, `setCardImage` вне `DB_METHODS`, очистка сирот при замене/удалении/удалении карточки и набора с сохранением общих ссылок, полный round-trip через `createBackupZip` / `inspectBackupZip` / `restoreBackupZip` в чистую папку.
+
+## Как работает smoke для этапа 11 (`src/main/smoke.ts`, `tests/smoke.test.ts`)
+- В запуске 1: генерируется валидный оригинальный PNG в temp `FATEQVIZ_DATA_DIR`, прикрепляется к карточке 1 набора `Smoke set` через `card-add-image` и `setSmokeMediaDialogResolver`, проверяются `card-image-thumb` (`complete && naturalWidth > 0`), плоское имя в БД, наличие файла в `<dataDir>/media/`, `aria-label`, достижимость `card-add-image`/`card-replace-image`/`card-remove-image` по `Tab` и нуль горизонтального переполнения при `800x560`.
+- В `FlashcardsPage` проверяются: отсутствие `flashcard-image` на стороне термина, загрузка `flashcard-image` (`naturalWidth > 0`) на стороне определения после переворота и на лицевой при `definitionFirst`, помещаемость в `800x560`, `failedLoads === 0`, нуль лишних блокированных запросов, достижимость `btn-speak` по `Tab`, озвучка английского и русского текста и явный показ `tts-notice` с SVG-иконкой при отсутствии русского голоса (с очисткой уведомления при перевороте).
+- В запуске 2 (перезапуск в той же temp-папке): проверяется сохранение и отображение картинки в `SetEditor` и `FlashcardsPage`, затем удаление через `card-remove-image` (миниатюра исчезает, `image_path === null` в БД, файл удаляется из `<dataDir>/media/`).
+- В запуске 3 (восстановление бэкапа из запуска 1 в чистую temp-папку): `ConfirmDialog` показывает `1 медиафайл` / `1 media file`, после восстановления картинка загружается (`naturalWidth > 0`) в `SetEditor` и `FlashcardsPage`.
+
+## Результаты тестов (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 20 passed (20)`, `Tests 262 passed (262)`, `15.91s` (`smoke.test.ts` `15739ms`).
+- `npm run typecheck`: чисто (0 ошибок).
+- `npm test` три раза подряд после финальных правок (вне песочницы, т.к. в песочнице Electron выходит с кодом `2147483651`):
+  1. `Test Files 22 passed (22)`, `Tests 279 passed (279)`, `18.40s` (`smoke.test.ts` `18222ms`).
+  2. `Test Files 22 passed (22)`, `Tests 279 passed (279)`, `18.59s` (`smoke.test.ts` `18414ms`).
+  3. `Test Files 22 passed (22)`, `Tests 279 passed (279)`, `18.40s` (`smoke.test.ts` `18242ms`).
+- `npm run smoke:dev`: `smoke:dev OK {"rootChildren":1,"fateqviz":"object","failedLoads":0,"heading":"Мои наборы","tile":{"title":"Smoke set","count":"4 карты","tiles":1}}`.
+- `npm run screenshots`: успешно (`failedLoads: 0`, `tiles: 7`).
+- Аудит кода (`src/`, `tests/`): длинных тире (`\u2014`) `0`, упоминаний запрещенного бренда `0`. Файлы `package.json` и `THIRD-PARTY-NOTICES.md` не изменялись. Остаточных процессов `electron` и `node` проекта нет. Коммиты и git-бандлы не создавались.
+
+## Скриншоты и визуальная проверка (`docs/design/screens`, 1000x700)
+- Сгенерированы и визуально проверены `stage11-editor-image.png` и `stage11-flashcard-image-tts.png`, а также перепроверены `stage2-editor.png` и `stage4-flashcard-back.png`.
+- На `stage11-editor-image.png` в строке 1 отображается четкая миниатюра оригинальной геометрической диаграммы в рамке на плоской бумаге `--color-paper` с кнопками замены и удаления, а на строках 2..7 аккуратно выровнена кнопка добавления картинки без горизонтального переполнения.
+- На `stage11-flashcard-image-tts.png` на обратной стороне карточки под шапкой с термином ровно размещены рамка с диаграммой и текст определения, а в нижней панели управления кнопка «Озвучить» с иконкой динамика стоит в один ряд с «Назад», «В избранное» и «Далее». На `stage2-editor.png` и `stage4-flashcard-back.png` регрессий верстки нет.
+
+## Выполнено и только прочитано
+- Выполнено: `npm run typecheck`, целевые unit-тесты (`tts.test.ts`, `media.test.ts`, `style.test.ts`, `db.test.ts`, `draft.test.ts`), `npm test` (база + предварительный прогон + 3 финальных прогона подряд), `npm run smoke:dev`, `npm run screenshots` с визуальной проверкой PNG, снимки `%APPDATA%\Fateqviz` до и после, проверка процессов (`Get-Process electron, node`), аудит длинных тире и бренда, `git status -s`, `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/CHECKLIST.md`, `docs/FORMAT.md`, `STEP_REPORT.md`, `src/main/backup.ts`, `src/main/backupIpc.ts`, `src/main/db/connection.ts`, `src/main/db/handlers.ts`, `src/renderer/styles/tokens.css`, `tests/style.test.ts`, `tests/db.test.ts`, `scripts/screenshots.mjs`.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `180` файлов, `PATH_HASH=E349850A5AA8D1C06065B5FAD356592C96CBCFE4284EA68413C65419643B0924`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- `%APPDATA%\Fateqviz` после: `180` файлов, `PATH_HASH=E349850A5AA8D1C06065B5FAD356592C96CBCFE4284EA68413C65419643B0924`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- Полностью идентичны.
+
+## Что осталось для ручной проверки
+- В `docs/CHECKLIST.md` оставлены неотмеченными визуальная проверка `stage11-editor-image.png` и `stage11-flashcard-image-tts.png` пользователем и ручная проверка добавления/замены/удаления картинки и озвучивания Windows-голосами (EN/RU) в `npm run dev` (`to verify by the user`).
+
+---
+
 # Этап 10: игра «Подбор» (Match)
 
 ## Что сделано
