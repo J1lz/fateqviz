@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { createBackupZip, inspectBackupZip, restoreBackupZip } from '../src/main/backup'
 import { DB_FILE, openDb, type Db } from '../src/main/db/connection'
 import { callDb, DB_METHODS } from '../src/main/db/handlers'
 import { MIGRATIONS, migrate } from '../src/main/db/migrations'
@@ -213,8 +214,8 @@ describe('IPC validators (callDb)', () => {
     return (r as { error: string }).error
   }
 
-  it('exposes exactly the 17 named methods', () => {
-    expect(DB_METHODS).toHaveLength(17)
+  it('exposes exactly the 20 named methods', () => {
+    expect(DB_METHODS).toHaveLength(20)
     expect(err('constructor')).toBe('Unknown method')
     expect(err('__proto__')).toBe('Unknown method')
     expect(err('prepare', 'DROP TABLE sets')).toBe('Unknown method')
@@ -284,5 +285,100 @@ describe('IPC validators (callDb)', () => {
     db.close()
     const r = callDb(() => db, 'listSets', [])
     expect(r).toEqual({ ok: false, error: 'Database error' })
+  })
+})
+
+describe('spaced repetition (FSRS)', () => {
+  const T0 = 1_760_000_000_000
+
+  beforeEach(() => open())
+
+  it('counts all fresh cards as due with zero daily cap and orders due and practice-ahead queues deterministically', () => {
+    const s1 = set('Set A', 25)
+    const s2 = set('Set B', 10)
+
+    const summary = repo.getDueSummary(db, T0)
+    expect(summary.totalDue).toBe(35)
+    expect(summary.totalCards).toBe(35)
+    expect(summary.bySet[s1.id]).toBe(25)
+    expect(summary.bySet[s2.id]).toBe(10)
+
+    const allDue = repo.listDueCards(db, null, T0, false)
+    expect(allDue).toHaveLength(35)
+    expect(allDue[0].set_title).toBe('Set A')
+    expect(allDue[0].card_state).toBeNull()
+  })
+
+  it('reviews 5 cards, persists card_state and review_log across reopen, supports unlimited practice ahead, and passes backup round-trip', () => {
+    const s1 = set('Deck 1', 5)
+    const s2 = set('Deck 2', 2)
+    const c1 = repo.listCards(db, s1.id)
+    const ratings = [1, 2, 3, 4, 3] as const
+
+    const results = ratings.map((rating, i) => repo.reviewCard(db, c1[i].id, rating, T0))
+    expect(results[0].state.due).toBeLessThan(results[1].state.due)
+    expect(results[1].state.due).toBeLessThan(results[2].state.due)
+    expect(results[2].state.due).toBeLessThan(results[3].state.due)
+
+    const logs = db
+      .prepare('SELECT card_id, mode, rating, correct, reviewed_at FROM review_log ORDER BY id')
+      .all() as { card_id: number; mode: string; rating: number; correct: number; reviewed_at: number }[]
+    expect(logs).toHaveLength(5)
+    expect(logs.map((l) => l.mode)).toEqual(['review', 'review', 'review', 'review', 'review'])
+    expect(logs.map((l) => l.rating)).toEqual([1, 2, 3, 4, 3])
+    expect(logs.map((l) => l.correct)).toEqual([0, 1, 1, 1, 1])
+
+    const after = repo.getDueSummary(db, T0)
+    expect(after.totalDue).toBe(2)
+    expect(after.totalCards).toBe(7)
+    expect(after.bySet[s1.id]).toBe(0)
+    expect(after.bySet[s2.id]).toBe(2)
+
+    // Unlimited extra review: when due === 0 for Deck 1, includeNotDue returns all 5 cards ordered soonest due first
+    expect(repo.listDueCards(db, s1.id, T0, false)).toEqual([])
+    const ahead = repo.listDueCards(db, s1.id, T0, true)
+    expect(ahead).toHaveLength(5)
+    expect(ahead[0].id).toBe(c1[0].id) // rated Again (soonest due)
+    expect(ahead[0].card_state).not.toBeNull()
+
+    // Backup/restore round-trip validation on real FSRS card_state and review_log rows
+    const zip = createBackupZip(db, dir)
+    const inspected = inspectBackupZip(zip)
+    expect(inspected.backup.data.card_state).toHaveLength(5)
+    expect(inspected.backup.data.review_log).toHaveLength(5)
+
+    // Persistence across close/reopen
+    db.close()
+    open()
+    const afterReopen = repo.getDueSummary(db, T0)
+    expect(afterReopen.totalDue).toBe(2)
+    expect(afterReopen.bySet[s1.id]).toBe(0)
+
+    // Restore into a second clean temp dir
+    const dir2 = mkdtempSync(join(tmpdir(), 'fateqviz-srs-restore-'))
+    const db2 = openDb(dir2)
+    try {
+      restoreBackupZip(db2, dir2, zip)
+      expect(repo.getDueSummary(db2, T0)).toEqual(afterReopen)
+    } finally {
+      db2.close()
+      rmSync(dir2, { recursive: true, force: true })
+    }
+  })
+
+  it('validates SRS IPC arguments via callDb', () => {
+    const s = set('Valid', 1)
+    const [card] = repo.listCards(db, s.id)
+    expect(call('reviewCard', card.id, 0).ok).toBe(false)
+    expect(call('reviewCard', card.id, 5).ok).toBe(false)
+    expect(call('reviewCard', card.id, '3').ok).toBe(false)
+    expect(call('reviewCard', 99999, 3).ok).toBe(false)
+    expect(call('reviewCard', card.id, 3, -1).ok).toBe(false)
+    expect(call('listDueCards', -1).ok).toBe(false)
+    expect(call('listDueCards', null, T0, 'yes').ok).toBe(false)
+    expect(call('getDueSummary', 'bad').ok).toBe(false)
+
+    const ok = call('reviewCard', card.id, 3, T0)
+    expect(ok.ok).toBe(true)
   })
 })

@@ -1,4 +1,4 @@
-import { LIMITS } from '../../shared/dbTypes'
+import { LIMITS, type SrsRating } from '../../shared/dbTypes'
 
 export class ValidationError extends Error {}
 const bad = (m: string): never => {
@@ -48,3 +48,15 @@ export function vIdList(v: unknown): number[] {
   return Array.isArray(v) && v.length <= 100000 ? v.map((x) => vId(x)) : bad('order must be an array of ids')
 }
 export const vDirection = (v: unknown): 'up' | 'down' => (v === 'up' || v === 'down' ? v : bad('direction must be up or down'))
+export const vRating = (v: unknown): SrsRating => (v === 1 || v === 2 || v === 3 || v === 4 ? v : bad('rating must be 1, 2, 3 or 4'))
+export function vOptionalTimestamp(v: unknown, what = 'now'): number | undefined {
+  if (v === undefined) return undefined
+  return typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : bad(`${what} must be a non-negative integer`)
+}
+export function vOptionalNullableId(v: unknown, what = 'id'): number | null {
+  return v === undefined || v === null ? null : vId(v, what)
+}
+export function vOptionalBool(v: unknown, what = 'flag'): boolean {
+  if (v === undefined) return false
+  return typeof v === 'boolean' ? v : bad(`${what} must be a boolean`)
+}

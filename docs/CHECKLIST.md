@@ -144,7 +144,18 @@ Tick a box only after running the check.
 - [ ] Manual export, re-import, and backup/restore test in `npm run dev` with native Windows file dialogs (to verify by the user)
 
 ## Stage 9: Spaced repetition
-- [ ] 
+- [x] Pinned `ts-fsrs` 6.0.1 (MIT) installed in `package.json`, runtime dependency `@open-spaced-repetition/srs-kit` 1.0.1 (BSD-3-Clause) audited, both recorded in `docs/LICENSES.md`, and `THIRD-PARTY-NOTICES.md` regenerated deterministically with `npm run notices` (two consecutive runs byte-identical, 10 packages) (executed)
+- [x] Pure FSRS scheduling module (`src/shared/srs.ts`): deterministic `scheduleCard`, `previewRatings` (strictly monotonic `due(1) < due(2) < due(3) < due(4)` and `> now` without input mutation), `formatInterval` (EN/RU), zero daily caps (`tests/srs.test.ts`, 5 tests, executed)
+- [x] SQLite repository, input validation, and typed IPC (`getDueSummary`, `listDueCards` with `includeNotDue` unlimited practice-ahead mode, `reviewCard` transactional upsert into `card_state` and insert into `review_log` with `mode = 'review'`) without adding a new DB migration, verified for reopen persistence and `backup.ts` round-trip (`tests/db.test.ts`, 28 tests, executed)
+- [x] HomePage "Review due" button (`btn-review-due`) with live `home-due-count` badge (disabled only when `totalCards === 0`) and SetEditor "Review" button (`btn-review-set`) with `set-due-count` badge (disabled only when set has 0 cards, enabled even at `due === 0`), zero horizontal overflow at `800x560` (smoke launch 1, executed)
+- [x] ReviewPage (`src/renderer/features/study/ReviewPage.tsx`, `review.css`) in 1930s `.stage` frame on flat `--color-paper`: Space/Enter reveal, 4 rating buttons (`Again`/`Hard`/`Good`/`Easy`) with shortcuts `1`-`4`, inline SVG icons, next-interval previews, Finish screen with rating counts and unlimited "Review more" (`btn-review-ahead`), Caught-up screen at `due === 0` with "Review more", and Escape return; `800x560` fit verified (smoke launch 1, executed)
+- [x] End-to-end Electron smoke flow: review 5 cards with ratings `[1, 2, 3, 4, 3]`, verify strictly increasing `card_state.due` and 5 `'review'` `review_log` rows in SQLite, verify `home-due-count` drops by 5 and persists into launch 2 after restart, and verify unlimited extra review on `Smoke set` when due count is 0 (smoke launch 1 and 2, executed)
+- [x] EN/RU string key parity and `review.css` token-only / transform-opacity motion guard (`tests/style.test.ts`, 38 tests, executed)
+- [x] `npm run typecheck` clean, `npm test` green three runs in a row (`19 passed (19)`, `251 passed (251)`), `npm run smoke:dev` green (`failedLoads: 0`) (executed)
+- [x] Real `%APPDATA%\Fateqviz` unchanged (count, listing hash, sha256 of `fateqviz.db`) (executed)
+- [x] Screenshots written to `docs/design/screens` (`stage9-review-rate.png`, `stage9-review-finish.png`) and checked alongside `stage2-home.png` and `stage2-editor.png` (executed)
+- [ ] Visual check of the Stage 9 screenshots (`stage9-review-rate.png`, `stage9-review-finish.png`) (to verify by the user)
+- [ ] Manual spaced-repetition review session and restart check in `npm run dev` (to verify by the user)
 
 ## Stage 10: Match game
 - [ ] 

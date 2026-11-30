@@ -19,7 +19,10 @@ const db: DbApi = {
   listCards: (sid) => ipcRenderer.invoke('db:listCards', sid),
   reorderCards: (sid, ids) => ipcRenderer.invoke('db:reorderCards', sid, ids),
   moveCard: (id, d) => ipcRenderer.invoke('db:moveCard', id, d),
-  toggleStar: (id) => ipcRenderer.invoke('db:toggleStar', id)
+  toggleStar: (id) => ipcRenderer.invoke('db:toggleStar', id),
+  getDueSummary: (now) => ipcRenderer.invoke('db:getDueSummary', now),
+  listDueCards: (setId, now, includeNotDue) => ipcRenderer.invoke('db:listDueCards', setId, now, includeNotDue),
+  reviewCard: (cardId, rating, now) => ipcRenderer.invoke('db:reviewCard', cardId, rating, now)
 }
 
 const backup: BackupApi = {

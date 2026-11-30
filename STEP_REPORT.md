@@ -1,3 +1,66 @@
+# Этап 9: интервальные повторения (FSRS)
+
+## Что сделано
+- **Зависимость `ts-fsrs` и аудит лицензий (`package.json`, `package-lock.json`, `docs/LICENSES.md`, `scripts/notices.mjs`, `THIRD-PARTY-NOTICES.md`)**:
+  - Установлена и зафиксирована точная версия `ts-fsrs@6.0.1` (лицензия MIT, проверены `node_modules/ts-fsrs/package.json` и `LICENSE`).
+  - Проверена единственная транзитивная runtime-зависимость `@open-spaced-repetition/srs-kit@1.0.1` (лицензия BSD-3-Clause, собственных runtime-зависимостей нет). Обе записи добавлены в `docs/LICENSES.md` с датой проверки `2026-11-30` и этапом `9`.
+  - Обновлен `scripts/notices.mjs`, чтобы автоматически включать все `dependencies` из `package.json` (включая `ts-fsrs` и `@open-spaced-repetition/srs-kit`). Два последовательных прогона `npm run notices` дали побайтово идентичный `THIRD-PARTY-NOTICES.md` (`10 packages`, `SHA256=9A0F40DB83B6CE4B0636912860FD62B4503B836753B24C1D2CE35F62EDB56AAA`).
+- **Чистый модуль планирования FSRS (`src/shared/srs.ts`)**:
+  - Определены типы `SrsRating = 1 | 2 | 3 | 4`, `CardState` (совпадает со схемой SQLite `card_state` и валидацией `src/main/backup.ts`) и `ScheduledResult`.
+  - Настроен детерминированный планировщик `ts-fsrs` (`enable_fuzz: false`, `enable_short_term: true`) без каких-либо дневных лимитов и ограничений новых карточек.
+  - Реализованы чистые функции `previewRatings`, `scheduleCard` (гарантируют строгую монотонность `due(1) < due(2) < due(3) < due(4)` и `due(1) > now` без мутации входных данных) и `formatInterval(intervalMs, lang)` для EN и RU (`<1m`/`<1 мин`, минуты, часы, дни, месяцы, годы).
+- **Слой БД, валидация и типизированный IPC (`src/shared/dbTypes.ts`, `src/main/db/validate.ts`, `src/main/db/repo.ts`, `src/main/db/handlers.ts`, `src/preload/index.ts`)**:
+  - Новая миграция БД не потребовалась: используются существующие таблицы `card_state` и `review_log` из миграции 1.
+  - Добавлены 3 узких именованных метода в `window.fateqviz.db` (всего 20 методов, все SQL параметризованы, аргументы валидируются в main):
+    - `getDueSummary(now?)`: возвращает `{ totalDue, totalCards, bySet }` без дневных лимитов.
+    - `listDueCards(setId?, now?, includeNotDue?)`: при `includeNotDue = false` возвращает все просроченные и новые карточки детерминированно (просроченные по `cs.due ASC`, затем новые по `set_id, position`); при `includeNotDue = true` возвращает все карточки области (ближайшие к повторению первыми) для неограниченного повторения сверх расписания.
+    - `reviewCard(cardId, rating, now?)`: в одной транзакции SQLite проверяет наличие карточки, обновляет/вставляет `card_state` и добавляет запись в `review_log` (`mode = 'review'`, `correct = rating === 1 ? 0 : 1`).
+- **Навигация, счетчики и экран повторения (`src/renderer/App.tsx`, `src/renderer/features/sets/HomePage.tsx`, `SetEditor.tsx`, `sets.css`, `src/renderer/features/study/ReviewPage.tsx`, `review.css`, `src/renderer/strings.ts`, `tests/style.test.ts`)**:
+  - В `App.tsx` добавлен экран `{ kind: 'review'; setId: number | null; returnTo: 'home' | 'editor' }`.
+  - На `HomePage` добавлена кнопка «Повторить» (`btn-review-due`) с живым счетчиком (`home-due-count`), отключаемая только при `totalCards === 0` (при `totalDue === 0` остается активной для повторения сверх расписания); счетчик обновляется при возврате и после восстановления из резервной копии.
+  - В `SetEditor` добавлена кнопка «Повторение» (`btn-review-set`) со счетчиком `set-due-count`, отключаемая только на пустом наборе, сбрасывающая фокус и дожидающаяся `queue.current` перед переходом.
+  - Реализован `ReviewPage` в рамке-афише `.stage` на плоской бумаге `--color-paper`: показ вопроса, раскрытие ответа по кнопке `btn-review-reveal` или `Space`/`Enter`, 4 кнопки оценки (`btn-rate-1`..`4`) с клавишами `1`-`4`, встроенными SVG-иконками и предпросмотром следующего интервала (`rate-interval-1`..`4`), экран завершения (`review-finish`) со статистикой и кнопкой «Повторить еще» (`btn-review-ahead`), экран «Все карточки повторены!» (`review-caught-up`) с той же неограниченной кнопкой «Повторить еще», возврат по `Escape`.
+  - Все строки добавлены на EN и RU с паритетом ключей; `review.css` использует только токены `tokens.css` и подключен к `tests/style.test.ts`.
+- **Тесты (`tests/srs.test.ts`, `tests/db.test.ts`, `src/main/smoke.ts`, `tests/smoke.test.ts`)**:
+  - Добавлен новый файл `tests/srs.test.ts` (5 тестов): детерминизм, монотонность на новых, изученных и досрочных карточках, рост стабильности и интервалов, `lapses` при «Снова», иммутабельность `previewRatings`, форматирование интервалов EN/RU.
+  - Расширен `tests/db.test.ts` (+3 теста, 20 методов в `DB_METHODS`): подсчет без дневных лимитов (> 20 карточек), запись `card_state` и `review_log`, сохранение после закрытия/открытия БД, `includeNotDue = true`, валидация IPC и полный round-trip через `createBackupZip` / `inspectBackupZip` / `restoreBackupZip`.
+
+## Как работает smoke для этапа 9 (`src/main/smoke.ts`, `tests/smoke.test.ts`)
+- В запуске 1 (после создания наборов и бэкапа, когда к повторению готовы 24 карточки): проверяется блокировка `btn-review-set` на пустом наборе, достижимость `btn-review-due` и `btn-review-set` по `Tab`, фиксация исходного `home-due-count` (`dueBefore >= 5`), открытие `ReviewPage`, проверка помещаемости в `800x560` до и после раскрытия ответа, раскрытие по `Space`, наличие 4 непустых различных предпросмотров интервалов и SVG-иконок на всех 4 кнопках оценок.
+- Затем оцениваются 5 карточек с оценками `[1, 2, 3, 4, 3]`, напрямую в SQLite проверяются строго возрастающие `card_state.due` для оценок 1..4 и 5 записей `'review'` в `review_log` (`correct: [0, 1, 1, 1, 1]`).
+- После возврата на `HomePage` проверяется уменьшение `home-due-count` ровно на 5; далее открывается `Smoke set` (у которого все 4 карточки уже повторены, `set-due-count === 0`), проверяется, что `btn-review-set` остается активной, открывает `review-caught-up`, а клик по `btn-review-ahead` сразу загружает раунд `1 / 4`.
+- В запуске 2 (перезапуск Electron с той же временной папкой данных) подтверждается сохранение уменьшенного `home-due-count`.
+
+## Результаты тестов (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 18 passed (18)`, `Tests 241 passed (241)`, `13.16s`.
+- `npm run typecheck`: чисто (0 ошибок).
+- `npm run notices` (2 раза подряд): `10 packages`, побайтово идентичны (`SHA256=9A0F40DB83B6CE4B0636912860FD62B4503B836753B24C1D2CE35F62EDB56AAA`), включает `ts-fsrs` (MIT) и `@open-spaced-repetition/srs-kit` (BSD-3-Clause).
+- `npm test` три раза подряд после финальных правок (вне песочницы, т.к. в песочнице Electron выходит с кодом `2147483651`):
+  1. `Test Files 19 passed (19)`, `Tests 251 passed (251)`, `14.54s` (`smoke.test.ts` `14317ms`).
+  2. `Test Files 19 passed (19)`, `Tests 251 passed (251)`, `14.39s` (`smoke.test.ts` `14228ms`).
+  3. `Test Files 19 passed (19)`, `Tests 251 passed (251)`, `14.26s` (`smoke.test.ts` `14098ms`).
+- `npm run smoke:dev`: `smoke:dev OK {"rootChildren":1,"fateqviz":"object","failedLoads":0,"heading":"Мои наборы","tile":{"title":"Smoke set","count":"4 карты","tiles":1}}`.
+- `npm run screenshots`: успешно (`failedLoads: 0`, `tiles: 7`).
+- Аудит кода (`src/`, `tests/`, `docs/LICENSES.md`, `scripts/notices.mjs`): длинных тире (`\u2014`) `0`, упоминаний запрещенного бренда в `src/` и `tests/` `0`. Остаточных процессов `electron` и `node` проекта нет.
+
+## Скриншоты и визуальная проверка (`docs/design/screens`, 1000x700)
+- Сгенерированы и визуально проверены `stage9-review-rate.png` и `stage9-review-finish.png`, а также перепроверены `stage2-home.png` и `stage2-editor.png`.
+- На `stage9-review-rate.png` карточка с ответом и шапкой вопроса лежит на плоской бумаге `--color-paper`, 4 кнопки оценок (`Снова 1 мин`, `Трудно 6 мин`, `Хорошо 10 мин`, `Легко 8 дн`) выровнены в один ряд с клавишами `1`-`4` и SVG-иконками; на `stage9-review-finish.png` аккуратно отображаются 5 карточек статистики и кнопка «Повторить еще». Кнопки «Повторить 149» на главной и «Повторение 5» в редакторе помещаются в одну строку без переполнения.
+
+## Выполнено и только прочитано
+- Выполнено: `npm install --save-exact ts-fsrs`, проверка `node_modules/ts-fsrs` и `@open-spaced-repetition/srs-kit`, `npm run notices` (x2 с проверкой SHA256), `npm run typecheck`, `npx vitest run tests/srs.test.ts tests/db.test.ts tests/style.test.ts`, `npm test` (база + 3 финальных прогона подряд), `npm run smoke:dev`, `npm run screenshots` с визуальной проверкой PNG, снимки `%APPDATA%\Fateqviz` до и после, проверка процессов, аудит длинных тире и бренда, `git status -s`, `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/CHECKLIST.md`, `STEP_REPORT.md`, `src/main/db/migrations.ts`, `src/main/db/connection.ts`, `src/main/backup.ts`, `src/renderer/global.d.ts`, `src/renderer/features/study/FlashcardsPage.tsx`, `src/renderer/features/study/flashcards.css`, `src/renderer/features/study/learn.css`, `node_modules/ts-fsrs/package.json`, `node_modules/ts-fsrs/LICENSE`, `node_modules/ts-fsrs/dist/index.d.mts`, `node_modules/@open-spaced-repetition/srs-kit/package.json`, `node_modules/@open-spaced-repetition/srs-kit/LICENSE`. Коммиты и git-бандлы не создавались.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `180` файлов, `LISTING_SHA256=911ba98b65f4709ed1cbed99e4ee4f6a8e628649c229b338cbbcd02240e8fa03`, `DB_SHA256=ba5616b4f4f052462bb73836bcb88d75e235577bcb4ab7e244b07c2be89947b4`.
+- `%APPDATA%\Fateqviz` после: `180` файлов, `LISTING_SHA256=911ba98b65f4709ed1cbed99e4ee4f6a8e628649c229b338cbbcd02240e8fa03`, `DB_SHA256=ba5616b4f4f052462bb73836bcb88d75e235577bcb4ab7e244b07c2be89947b4`.
+- Полностью идентичны.
+
+## Что осталось для ручной проверки
+- В `docs/CHECKLIST.md` оставлены неотмеченными визуальная проверка `stage9-review-rate.png` и `stage9-review-finish.png` пользователем и ручная проверка сессии повторения с перезапуском в `npm run dev` (`to verify by the user`).
+
+---
+
 # Этап 8: экспорт наборов и полное резервное копирование
 
 ## Что сделано

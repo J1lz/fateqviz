@@ -1,5 +1,5 @@
 // Generates THIRD-PARTY-NOTICES.md for packages that end up in the app bundle. Deterministic: no dates, sorted, LF.
-// Bundled set = react, react-dom, better-sqlite3 and @fontsource/* from package.json, plus their runtime `dependencies` (e.g. scheduler).
+// Bundled set = all runtime dependencies plus react, react-dom and @fontsource/* from package.json, and their transitive `dependencies`.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -9,9 +9,12 @@ const licenseOf = (n) => read(`node_modules/${n}/` + ['LICENSE', 'LICENSE.md'].f
 const pkgOf = (name) => JSON.parse(read(`node_modules/${name}/package.json`))
 
 const own = JSON.parse(read('package.json'))
-const direct = Object.keys({ ...own.dependencies, ...own.devDependencies }).filter(
-  (n) => n === 'react' || n === 'react-dom' || n === 'better-sqlite3' || n.startsWith('@fontsource/')
-)
+const direct = [
+  ...Object.keys(own.dependencies ?? {}),
+  ...Object.keys(own.devDependencies ?? {}).filter(
+    (n) => n === 'react' || n === 'react-dom' || n.startsWith('@fontsource/')
+  )
+]
 const seen = new Set()
 const visit = (n) => {
   if (seen.has(n)) return

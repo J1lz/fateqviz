@@ -16,17 +16,20 @@ export function SetEditor({
   onStudy,
   onLearn,
   onTest,
+  onReview,
   onBack
 }: {
   setId: number
   onStudy: () => void
   onLearn: () => void
   onTest: () => void
+  onReview: () => void
   onBack: (folderId?: number | null) => void
 }) {
   const [set, setSet] = useState<SetWithCount | null>(null)
   const [folders, setFolders] = useState<Folder[]>([])
   const [cards, setCards] = useState<Card[]>([])
+  const [setDueCount, setSetDueCount] = useState(0)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [titleError, setTitleError] = useState(false)
@@ -54,16 +57,23 @@ export function SetEditor({
 
   useEffect(() => {
     void (async () => {
-      const [s, c, f] = await Promise.all([callApi(api().getSet(setId)), callApi(api().listCards(setId)), callApi(api().listFolders())])
+      const [s, c, f, d] = await Promise.all([
+        callApi(api().getSet(setId)),
+        callApi(api().listCards(setId)),
+        callApi(api().listFolders()),
+        callApi(api().getDueSummary())
+      ])
       if (!s.ok) return setError(mapError(s.error, t))
       if (!c.ok) return setError(mapError(c.error, t))
       if (!f.ok) return setError(mapError(f.error, t))
+      if (!d.ok) return setError(mapError(d.error, t))
       folderRef.current = s.data.folder_id
       setSet(s.data)
       setTitle(s.data.title)
       setDescription(s.data.description)
       setCards(c.data)
       setFolders(f.data)
+      setSetDueCount(d.data.bySet[setId] ?? 0)
     })()
   }, [setId])
 
@@ -108,6 +118,11 @@ export function SetEditor({
     const list = await enqueue(() => api().moveCard(id, dir))
     if (list) setCards(list)
   }
+  const refreshDue = useCallback(async () => {
+    const d = await callApi(api().getDueSummary())
+    if (d.ok) setSetDueCount(d.data.bySet[setId] ?? 0)
+  }, [setId])
+
   const del = async (id: number) => {
     const r = await enqueue(() => api().deleteCard(id))
     if (r === null && cards.some((x) => x.id === id)) {
@@ -117,11 +132,13 @@ export function SetEditor({
         setCards(list)
         setCount(list.length)
       }
+      void refreshDue()
       return
     }
     const next = cards.filter((x) => x.id !== id)
     setCards((cs) => cs.filter((x) => x.id !== id))
     setCount(next.length)
+    void refreshDue()
   }
   const add = async () => {
     if (!newTerm.trim() || !newDef.trim()) {
@@ -135,6 +152,7 @@ export function SetEditor({
       setCount(cs.length + 1)
       return [...cs, c]
     })
+    setSetDueCount((n) => n + 1)
     setNewTerm('')
     setNewDef('')
     termRef.current?.focus()
@@ -157,6 +175,11 @@ export function SetEditor({
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
     await queue.current
     onTest()
+  }
+  const review = async () => {
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    await queue.current
+    onReview()
   }
   const openExport = async () => {
     if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
@@ -205,6 +228,18 @@ export function SetEditor({
             onClick={() => void test()}
           >
             {t.test}
+          </button>
+          <button
+            type="button"
+            className="btn btn--with-badge"
+            data-testid="btn-review-set"
+            disabled={!set || cards.length === 0}
+            onClick={() => void review()}
+          >
+            <span>{t.reviewSetBtn}</span>
+            <span className="btn__badge" data-testid="set-due-count" data-count={setDueCount}>
+              {setDueCount}
+            </span>
           </button>
           <button
             type="button"

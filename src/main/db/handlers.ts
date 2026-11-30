@@ -22,7 +22,11 @@ const H: Record<string, Handler> = {
   listCards: (db, [sid]) => repo.listCards(db, v.vId(sid)),
   reorderCards: (db, [sid, ids]) => repo.reorderCards(db, v.vId(sid), v.vIdList(ids)),
   moveCard: (db, [id, d]) => repo.moveCard(db, v.vId(id), v.vDirection(d)),
-  toggleStar: (db, [id]) => repo.toggleStar(db, v.vId(id))
+  toggleStar: (db, [id]) => repo.toggleStar(db, v.vId(id)),
+  getDueSummary: (db, [at]) => repo.getDueSummary(db, v.vOptionalTimestamp(at)),
+  listDueCards: (db, [sid, at, includeNotDue]) =>
+    repo.listDueCards(db, v.vOptionalNullableId(sid, 'setId'), v.vOptionalTimestamp(at), v.vOptionalBool(includeNotDue, 'includeNotDue')),
+  reviewCard: (db, [cid, rating, at]) => repo.reviewCard(db, v.vId(cid, 'cardId'), v.vRating(rating), v.vOptionalTimestamp(at))
 }
 export const DB_METHODS = Object.keys(H)
 

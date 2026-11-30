@@ -5,7 +5,7 @@ import { APP_NAME } from '../shared/appName'
 import { cardCountLabel, folderCountLabel, mediaCountLabel, setCountLabel } from '../shared/plural'
 import { STRINGS, langOf } from '../renderer/strings'
 import { setSmokeDialogResolver } from './backupIpc'
-import { DB_FILE, closeDb } from './db/connection'
+import { DB_FILE, closeDb, getDb } from './db/connection'
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 async function until(cond: () => boolean | Promise<boolean>, ms = 5000): Promise<boolean> {
@@ -81,6 +81,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
   const flashcardsLoaded = () => until(() => js<boolean>(`${q('flashcards')}?.dataset.loaded === 'true'`))
   const learnLoaded = () => until(() => js<boolean>(`${q('learn')}?.dataset.loaded === 'true'`))
   const testLoaded = () => until(() => js<boolean>(`${q('test')}?.dataset.loaded === 'true'`))
+  const reviewLoaded = () => until(() => js<boolean>(`${q('review')}?.dataset.loaded === 'true'`))
   const importLoaded = () => until(() => js<boolean>(`${q('import')}?.dataset.loaded === 'true'`))
   const tile = async () => ({ title: await text('deck-title'), count: await text('deck-count'), tiles: await count('deck') })
   const tileTitles = () => js<string[]>(`[...document.querySelectorAll('[data-testid="deck-title"]')].map(e => e.textContent)`)
@@ -136,6 +137,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.studyDisabledEmpty = await js<boolean>(`${q('btn-study')}.disabled`)
     a.learnDisabledEmpty = await js<boolean>(`${q('btn-learn')}.disabled`)
     a.testDisabledEmpty = await js<boolean>(`${q('btn-test')}.disabled`)
+    a.reviewDisabledEmpty = await js<boolean>(`${q('btn-review-set')}.disabled`)
     a.exportDisabledEmpty = await js<boolean>(`${q('btn-export-set')}.disabled`)
 
     // 5 cards; Enter in the definition field adds
@@ -157,7 +159,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.upDisabledFirst = await js(`${row(0, 'card-up')}.disabled`)
     a.downDisabledLast = await js(`${row(TERMS.length - 1, 'card-down')}.disabled`)
     await focus('btn-back')
-    a.editorTabs = await tabs(38)
+    a.editorTabs = await tabs(40)
     win.setSize(800, 560)
     await wait(120)
     a.editorNoHorizOverflowMin = await js<boolean>('document.documentElement.scrollWidth <= window.innerWidth')
@@ -673,7 +675,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('pill-folder')
     await until(async () => (await count('deck')) === 2)
     await js('document.activeElement?.blur()')
-    a.folderHomeTabs = await tabs(14)
+    a.folderHomeTabs = await tabs(16)
     a.noHorizOverflow = await js('document.documentElement.scrollWidth <= window.innerWidth')
 
     // Stage 7: Import screen from folder (checks folder preselect + Escape back), then from All sets
@@ -834,6 +836,105 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('btn-backup-close')
     a.backupDialogClosed = await gone('dialog')
 
+    // Stage 9: Spaced repetition (FSRS review due queue, 5 cards rated 1,2,3,4,3, SQLite verification, unlimited practice ahead)
+    const dueBefore = Number((await js<string | null>(`${q('home-due-count')}?.getAttribute('data-count') ?? null`)) ?? '0')
+    a.reviewDueBefore = dueBefore
+    a.reviewHomeBtnEnabled = await js<boolean>(`!${q('btn-review-due')}.disabled`)
+    await click('btn-review-due')
+    a.reviewOpened = (await waitFor('review')) && (await reviewLoaded())
+    a.reviewHeading = await text('review-heading')
+    a.expectedReviewHeading = S.reviewHeading
+
+    // 800x560 fit before reveal
+    win.setSize(800, 560)
+    await wait(120)
+    a.reviewFrontFitsMin = await js<boolean>(
+      `['btn-review-back','review-card','btn-review-reveal','review-hint'].every(id => { const r = document.querySelector('[data-testid="'+id+'"]')?.getBoundingClientRect(); return !!r && r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth }) && document.documentElement.scrollWidth <= window.innerWidth`
+    )
+    win.setSize(1000, 700)
+    await wait(120)
+
+    // Space reveals answer and shows 4 rating buttons with distinct interval previews
+    await js('document.activeElement?.blur()')
+    await key('Space', ' ')
+    a.reviewRevealedWithSpace = await waitFor('review-answer')
+    a.reviewIntervals = await js<string[]>(
+      `[1,2,3,4].map(i => document.querySelector('[data-testid="rate-interval-'+i+'"]')?.textContent?.trim() ?? '')`
+    )
+    a.reviewRatingIconsOk = await js<boolean>(
+      `[1,2,3,4].every(i => !!document.querySelector('[data-testid="btn-rate-'+i+'"] svg'))`
+    )
+
+    win.setSize(800, 560)
+    await wait(120)
+    a.reviewBackFitsMin = await js<boolean>(
+      `['btn-review-back','review-card','btn-rate-1','btn-rate-2','btn-rate-3','btn-rate-4','review-hint'].every(id => { const r = document.querySelector('[data-testid="'+id+'"]')?.getBoundingClientRect(); return !!r && r.top >= 0 && r.left >= 0 && r.bottom <= window.innerHeight && r.right <= window.innerWidth }) && document.documentElement.scrollWidth <= window.innerWidth`
+    )
+    win.setSize(1000, 700)
+    await wait(120)
+
+    // Review 5 cards with ratings [1, 2, 3, 4, 3]
+    const smokeRatings = [1, 2, 3, 4, 3] as const
+    const reviewedCardIds: number[] = []
+    for (let i = 0; i < smokeRatings.length; i++) {
+      if (i > 0) {
+        await waitFor('btn-review-reveal')
+        await js('document.activeElement?.blur()')
+        await key('Space', ' ')
+        await waitFor('review-answer')
+      }
+      const cid = Number((await js<string | null>(`${q('review-card')}?.getAttribute('data-card-id') ?? null`)) ?? '0')
+      reviewedCardIds.push(cid)
+      const prevProgress = await text('review-progress')
+      await click(`btn-rate-${smokeRatings[i]}`)
+      await until(async () => (await text('review-progress')) !== prevProgress || (await exists('review-finish')))
+    }
+    a.reviewedCardCount = reviewedCardIds.length
+
+    // Inspect SQLite card_state & review_log directly for the 5 reviewed cards
+    const db = getDb()
+    const dueByCard = reviewedCardIds.map(
+      (cid) => (db.prepare('SELECT due FROM card_state WHERE card_id = ?').get(cid) as { due: number } | undefined)?.due ?? 0
+    )
+    a.reviewDuesStrictlyIncreasing =
+      dueByCard.length === 5 &&
+      dueByCard[0] > 0 &&
+      dueByCard[0] < dueByCard[1] &&
+      dueByCard[1] < dueByCard[2] &&
+      dueByCard[2] < dueByCard[3]
+    const revLogs = db
+      .prepare("SELECT card_id, mode, rating, correct FROM review_log WHERE mode = 'review' ORDER BY id")
+      .all() as { card_id: number; mode: string; rating: number; correct: number }[]
+    a.reviewLogCount = revLogs.length
+    a.reviewLogRatings = revLogs.map((r) => r.rating)
+    a.reviewLogCorrect = revLogs.map((r) => r.correct)
+
+    // Return to HomePage: due count dropped by 5
+    await click('btn-review-back')
+    await waitFor('home')
+    await homeLoaded()
+    const dueAfter = Number((await js<string | null>(`${q('home-due-count')}?.getAttribute('data-count') ?? null`)) ?? '-1')
+    a.reviewDueAfter = dueAfter
+    a.reviewDueDroppedBy5 = dueAfter === dueBefore - 5
+
+    // Verify unlimited extra review on Smoke set (whose 4 cards were just reviewed, so due === 0)
+    await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.includes(${JSON.stringify(SET_TITLE)})).click()`)
+    await waitFor('editor')
+    await editorLoaded()
+    a.smokeSetDueCountZero = (await js<string | null>(`${q('set-due-count')}?.getAttribute('data-count') ?? null`)) === '0'
+    a.smokeSetReviewEnabledAtZero = await js<boolean>(`!${q('btn-review-set')}.disabled`)
+    await click('btn-review-set')
+    await waitFor('review')
+    await reviewLoaded()
+    a.reviewCaughtUpShown = await waitFor('review-caught-up')
+    await click('btn-review-ahead')
+    a.reviewAheadLoaded = (await waitFor('review-card')) && (await text('review-progress')) === '1 / 4'
+    await key('Escape')
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-back')
+    await homeLoaded()
+
     return a
   }
 
@@ -841,6 +942,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     const b: Record<string, unknown> = {}
     await homeLoaded()
     await until(async () => (await count('deck')) === 4)
+    b.persistedDueCount = Number((await js<string | null>(`${q('home-due-count')}?.getAttribute('data-count') ?? null`)) ?? '-1')
 
     // Stage 7 persistence: verify imported 20-card set survived restart, then delete it before stage 2/3 checks
     const impSet = (await sets()).data.find((s) => s.title === 'imported-20')
@@ -900,7 +1002,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     b.tile = await tile()
     b.expectedTile = { title: SET_TITLE, count: cardCountLabel(4, lang), tiles: 1 }
     await js('document.activeElement?.blur()')
-    b.homeTabs = await tabs(12)
+    b.homeTabs = await tabs(14)
     await click('deck')
     b.editorOpened = (await waitFor('editor')) && (await editorLoaded())
     b.terms = await terms()
@@ -1303,6 +1405,38 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await shot(dir, 'stage8-export-dialog.png')
     await click('btn-export-close')
     await gone('dialog')
+
+    // Stage 9 screenshots: revealed Review card with 4 rating buttons + interval previews, and Finish screen
+    await click('btn-review-set')
+    await waitFor('review')
+    await reviewLoaded()
+    await click('btn-review-reveal')
+    await waitFor('review-answer')
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage9-review-rate.png')
+    await click('btn-review-back')
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-back')
+    await homeLoaded()
+
+    // Review the 2-card set "Слова" to capture the Finish screen with rating stats and "Review more" button
+    await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.startsWith('Слова')).click()`)
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-review-set')
+    await waitFor('review')
+    await reviewLoaded()
+    await click('btn-review-reveal')
+    await waitFor('review-answer')
+    await click('btn-rate-3')
+    await waitFor('btn-review-reveal')
+    await click('btn-review-reveal')
+    await waitFor('review-answer')
+    await click('btn-rate-4')
+    await waitFor('review-finish')
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage9-review-finish.png')
 
     void S
     return { dir, tiles: 7 }

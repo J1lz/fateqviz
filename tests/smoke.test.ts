@@ -79,6 +79,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(s.studyDisabledEmpty).toBe(true)
   expect(s.learnDisabledEmpty).toBe(true)
   expect(s.testDisabledEmpty).toBe(true)
+  expect(s.reviewDisabledEmpty).toBe(true)
   expect(s.exportDisabledEmpty).toBe(true)
   expect(s.afterAdd).toEqual(['T1', 'T2', 'T3', 'T4', 'T5'])
   expect(s.addRefocused).toBe(true)
@@ -87,7 +88,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(s.namesOk).toBe(true)
   expect(s.upDisabledFirst).toBe(true)
   expect(s.downDisabledLast).toBe(true)
-  for (const id of ['btn-study', 'btn-learn', 'btn-test', 'btn-export-set', 'btn-delete-set', 'set-title-input', 'set-desc-input', 'set-folder-select', 'card-term', 'card-delete', 'add-term', 'add-submit']) expect(s.editorTabs, id).toContain(id)
+  for (const id of ['btn-study', 'btn-learn', 'btn-test', 'btn-review-set', 'btn-export-set', 'btn-delete-set', 'set-title-input', 'set-desc-input', 'set-folder-select', 'card-term', 'card-delete', 'add-term', 'add-submit']) expect(s.editorTabs, id).toContain(id)
   expect(s.editorNoHorizOverflowMin).toBe(true)
   expect(s.editStored).toBe(true)
   expect(s.emptyCardError).toBe(true)
@@ -218,7 +219,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(s.renamePrefilled).toBe(true)
   expect(s.duplicateFolderError).toBe(true)
   expect(s.renamedHeading).toBe(true)
-  for (const id of ['btn-rename-folder', 'btn-delete-folder', 'btn-backup', 'btn-import', 'btn-new-set', 'pill-all', 'pill-unsorted', 'pill-folder', 'btn-new-folder', 'deck']) {
+  for (const id of ['btn-rename-folder', 'btn-delete-folder', 'btn-review-due', 'btn-backup', 'btn-import', 'btn-new-set', 'pill-all', 'pill-unsorted', 'pill-folder', 'btn-new-folder', 'deck']) {
     expect(s.folderHomeTabs, id).toContain(id)
   }
   expect(s.noHorizOverflow).toBe(true)
@@ -267,6 +268,27 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(s.backupCreateIcon).toBe(true)
   expect(s.backupZipExists).toBe(true)
   expect(s.backupDialogClosed).toBe(true)
+  expect(s.reviewDueBefore).toBeGreaterThanOrEqual(5)
+  expect(s.reviewHomeBtnEnabled).toBe(true)
+  expect(s.reviewOpened).toBe(true)
+  expect(s.reviewHeading).toBe(s.expectedReviewHeading)
+  expect(s.reviewFrontFitsMin).toBe(true)
+  expect(s.reviewRevealedWithSpace).toBe(true)
+  expect(s.reviewIntervals).toHaveLength(4)
+  expect(s.reviewIntervals.every((x: string) => x.length > 0)).toBe(true)
+  expect(new Set(s.reviewIntervals).size).toBe(4)
+  expect(s.reviewRatingIconsOk).toBe(true)
+  expect(s.reviewBackFitsMin).toBe(true)
+  expect(s.reviewedCardCount).toBe(5)
+  expect(s.reviewDuesStrictlyIncreasing).toBe(true)
+  expect(s.reviewLogCount).toBe(5)
+  expect(s.reviewLogRatings).toEqual([1, 2, 3, 4, 3])
+  expect(s.reviewLogCorrect).toEqual([0, 1, 1, 1, 1])
+  expect(s.reviewDueDroppedBy5).toBe(true)
+  expect(s.smokeSetDueCountZero).toBe(true)
+  expect(s.smokeSetReviewEnabledAtZero).toBe(true)
+  expect(s.reviewCaughtUpShown).toBe(true)
+  expect(s.reviewAheadLoaded).toBe(true)
 
   // Copy backup created in launch 1 into a brand-new clean temp folder for launch 3
   copyFileSync(join(dataDir, 'smoke-export', 'smoke-backup.zip'), join(dataDir3, 'restore-input.zip'))
@@ -275,6 +297,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   const b = launch(dataDir, '2')
   const n = b.scenario
   expect(b.crash).toBeUndefined()
+  expect(n.persistedDueCount).toBe(s.reviewDueAfter)
   expect(n.importedPersisted).toBe(true)
   expect(n.persistedPills).toEqual({
     all: '3',

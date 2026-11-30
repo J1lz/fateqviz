@@ -1,5 +1,6 @@
 import type { Db } from './connection'
-import type { Card, Folder, NewSetInput, SetWithCount } from '../../shared/dbTypes'
+import type { Card, CardState, DueCard, DueSummary, Folder, NewSetInput, ReviewCardResult, SetWithCount, SrsRating } from '../../shared/dbTypes'
+import { scheduleCard } from '../../shared/srs'
 
 // Plain functions over a db handle. Inputs are assumed validated (see validate.ts); every statement is parameterized.
 export class NotFoundError extends Error {}
@@ -125,4 +126,129 @@ export function moveCard(db: Db, id: number, direction: 'up' | 'down'): Card[] {
 export function toggleStar(db: Db, id: number): Card {
   must(changed(db.prepare('UPDATE cards SET starred = 1 - starred WHERE id = ?').run(id).changes), 'Card')
   return getCard(db, id)
+}
+
+// ---- spaced repetition (FSRS, no daily caps)
+export function getDueSummary(db: Db, at: number = now()): DueSummary {
+  const rows = db
+    .prepare(
+      `SELECT c.set_id,
+              COUNT(*) AS total,
+              SUM(CASE WHEN cs.card_id IS NULL OR cs.due <= ? THEN 1 ELSE 0 END) AS due
+       FROM cards c
+       LEFT JOIN card_state cs ON cs.card_id = c.id
+       GROUP BY c.set_id`
+    )
+    .all(at) as { set_id: number; total: number; due: number }[]
+
+  let totalDue = 0
+  let totalCards = 0
+  const bySet: Record<number, number> = {}
+  for (const r of rows) {
+    totalCards += r.total
+    totalDue += r.due
+    bySet[r.set_id] = r.due
+  }
+  return { totalDue, totalCards, bySet }
+}
+
+interface DueJoinRow extends Card {
+  set_title: string
+  cs_card_id: number | null
+  cs_due: number | null
+  cs_stability: number | null
+  cs_difficulty: number | null
+  cs_reps: number | null
+  cs_lapses: number | null
+  cs_state: number | null
+  cs_last_review: number | null
+}
+
+function mapDueRow(r: DueJoinRow): DueCard {
+  const card_state: CardState | null =
+    r.cs_card_id === null
+      ? null
+      : {
+          card_id: r.cs_card_id,
+          due: r.cs_due!,
+          stability: r.cs_stability!,
+          difficulty: r.cs_difficulty!,
+          reps: r.cs_reps!,
+          lapses: r.cs_lapses!,
+          state: r.cs_state!,
+          last_review: r.cs_last_review
+        }
+  return {
+    id: r.id,
+    set_id: r.set_id,
+    position: r.position,
+    term: r.term,
+    definition: r.definition,
+    image_path: r.image_path,
+    starred: r.starred,
+    set_title: r.set_title,
+    card_state
+  }
+}
+
+export function listDueCards(db: Db, setId: number | null = null, at: number = now(), includeNotDue = false): DueCard[] {
+  const select = `
+    SELECT c.id, c.set_id, c.position, c.term, c.definition, c.image_path, c.starred,
+           s.title AS set_title,
+           cs.card_id AS cs_card_id, cs.due AS cs_due, cs.stability AS cs_stability,
+           cs.difficulty AS cs_difficulty, cs.reps AS cs_reps, cs.lapses AS cs_lapses,
+           cs.state AS cs_state, cs.last_review AS cs_last_review
+    FROM cards c
+    JOIN sets s ON s.id = c.set_id
+    LEFT JOIN card_state cs ON cs.card_id = c.id`
+
+  const where: string[] = []
+  const params: unknown[] = []
+  if (setId !== null) {
+    where.push('c.set_id = ?')
+    params.push(setId)
+  }
+  if (!includeNotDue) {
+    where.push('(cs.card_id IS NULL OR cs.due <= ?)')
+    params.push(at)
+  }
+  const whereSql = where.length > 0 ? ` WHERE ${where.join(' AND ')}` : ''
+  const orderSql = includeNotDue
+    ? ' ORDER BY CASE WHEN cs.card_id IS NULL THEN 0 ELSE 1 END, cs.due ASC, c.set_id ASC, c.position ASC'
+    : ' ORDER BY CASE WHEN cs.card_id IS NOT NULL THEN 0 ELSE 1 END, cs.due ASC, c.set_id ASC, c.position ASC'
+
+  const rows = db.prepare(`${select}${whereSql}${orderSql}`).all(...params) as DueJoinRow[]
+  return rows.map(mapDueRow)
+}
+
+export function reviewCard(db: Db, cardId: number, rating: SrsRating, at: number = now()): ReviewCardResult {
+  return db.transaction(() => {
+    getCard(db, cardId)
+    const current =
+      (db
+        .prepare('SELECT card_id, due, stability, difficulty, reps, lapses, state, last_review FROM card_state WHERE card_id = ?')
+        .get(cardId) as CardState | undefined) ?? null
+
+    const { state } = scheduleCard(cardId, current, rating, at)
+
+    db.prepare(
+      `INSERT INTO card_state (card_id, due, stability, difficulty, reps, lapses, state, last_review)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(card_id) DO UPDATE SET
+         due = excluded.due,
+         stability = excluded.stability,
+         difficulty = excluded.difficulty,
+         reps = excluded.reps,
+         lapses = excluded.lapses,
+         state = excluded.state,
+         last_review = excluded.last_review`
+    ).run(state.card_id, state.due, state.stability, state.difficulty, state.reps, state.lapses, state.state, state.last_review)
+
+    const correct = rating === 1 ? 0 : 1
+    const res = db
+      .prepare('INSERT INTO review_log (card_id, mode, rating, correct, reviewed_at) VALUES (?, ?, ?, ?, ?)')
+      .run(cardId, 'review', rating, correct, at)
+
+    return { state, reviewLogId: Number(res.lastInsertRowid) }
+  })()
 }

@@ -1,4 +1,8 @@
 // Types shared by main, preload and renderer. Timestamps are unix milliseconds.
+import type { CardState, SrsRating } from './srs'
+
+export type { CardState, SrsRating }
+
 export interface Folder {
   id: number
   name: string
@@ -90,6 +94,22 @@ export interface BackupApi {
   cancelRestore(token: string): Promise<Result<null>>
 }
 
+export interface DueSummary {
+  totalDue: number
+  totalCards: number
+  bySet: Record<number, number>
+}
+
+export interface DueCard extends Card {
+  set_title: string
+  card_state: CardState | null
+}
+
+export interface ReviewCardResult {
+  state: CardState
+  reviewLogId: number
+}
+
 // Named methods only: this is the whole database surface the renderer gets.
 export interface DbApi {
   createFolder(name: string): Promise<Result<Folder>>
@@ -109,4 +129,7 @@ export interface DbApi {
   reorderCards(setId: number, orderedIds: number[]): Promise<Result<Card[]>>
   moveCard(id: number, direction: 'up' | 'down'): Promise<Result<Card[]>>
   toggleStar(id: number): Promise<Result<Card>>
+  getDueSummary(now?: number): Promise<Result<DueSummary>>
+  listDueCards(setId?: number | null, now?: number, includeNotDue?: boolean): Promise<Result<DueCard[]>>
+  reviewCard(cardId: number, rating: SrsRating, now?: number): Promise<Result<ReviewCardResult>>
 }

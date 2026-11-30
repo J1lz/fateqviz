@@ -1,6 +1,6 @@
 # License tracking table
 
-Runtime dependency: better-sqlite3 (and node-addon-api, which it lists). All other entries are devDependencies. The three fonts are bundled into the renderer build (latin and cyrillic subsets, no runtime network); OFL text is in each package's LICENSE file, to be copied into notices at stage 16. Check date: 2026-11-15, tool: `license-checker-rseidelsohn`.
+Runtime dependencies: better-sqlite3 (and node-addon-api, which it lists) and ts-fsrs (and @open-spaced-repetition/srs-kit, which it lists). All other entries are devDependencies. The three fonts are bundled into the renderer build (latin and cyrillic subsets, no runtime network); OFL text is in each package's LICENSE file, to be copied into notices at stage 16. Check date: 2026-11-30, tool: `license-checker-rseidelsohn` and package.json/LICENSE inspection.
 
 | Name | Version | Type | License | Link | Checked on | Used in stage |
 |---|---|---|---|---|---|---|
@@ -9,6 +9,8 @@ Runtime dependency: better-sqlite3 (and node-addon-api, which it lists). All oth
 | @fontsource/yeseva-one | 5.3.0 | font | OFL-1.1 | https://github.com/fontsource/font-files | 2026-11-15 | 0c |
 | better-sqlite3 | 13.2.0 | npm, native | MIT | https://github.com/WiseLibs/better-sqlite3 | 2026-11-15 | 1 |
 | node-addon-api | 8.9.2 | npm, runtime dep of better-sqlite3 (build headers) | MIT | https://github.com/nodejs/node-addon-api | 2026-11-15 | 1 |
+| ts-fsrs | 6.0.1 | npm | MIT | https://github.com/open-spaced-repetition/ts-fsrs | 2026-11-30 | 9 |
+| @open-spaced-repetition/srs-kit | 1.0.1 | npm, runtime dep of ts-fsrs | BSD-3-Clause | https://github.com/open-spaced-repetition/ts-fsrs | 2026-11-30 | 9 |
 | @types/node | 26.6.6 | npm | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped | 2026-11-15 | 0a |
 | @types/react | 19.3.0 | npm | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped | 2026-11-15 | 0a |
 | @types/react-dom | 19.3.0 | npm | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped | 2026-11-15 | 0a |

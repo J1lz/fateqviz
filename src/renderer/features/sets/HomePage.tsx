@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import type { Folder, SetWithCount } from '../../../shared/dbTypes'
+import type { DueSummary, Folder, SetWithCount } from '../../../shared/dbTypes'
 import { setCountLabel } from '../../../shared/plural'
 import { lang, t } from '../../strings'
 import { ConfirmDialog } from './ConfirmDialog'
@@ -16,15 +16,18 @@ export function HomePage({
   filter,
   onFilter,
   onOpen,
-  onImport
+  onImport,
+  onReview
 }: {
   filter: Filter
   onFilter: (f: Filter) => void
   onOpen: (id: number) => void
   onImport: (folderId: number | null) => void
+  onReview: () => void
 }) {
   const [sets, setSets] = useState<SetWithCount[] | null>(null)
   const [folders, setFolders] = useState<Folder[] | null>(null)
+  const [dueSummary, setDueSummary] = useState<DueSummary | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [creating, setCreating] = useState(false)
   const [backupOpen, setBackupOpen] = useState(false)
@@ -32,18 +35,24 @@ export function HomePage({
   const [deletingFolder, setDeletingFolder] = useState(false)
 
   const load = useCallback(async () => {
-    const [sr, fr] = await Promise.all([callApi(window.fateqviz.db.listSets()), callApi(window.fateqviz.db.listFolders())])
+    const [sr, fr, dr] = await Promise.all([
+      callApi(window.fateqviz.db.listSets()),
+      callApi(window.fateqviz.db.listFolders()),
+      callApi(window.fateqviz.db.getDueSummary())
+    ])
     if (!sr.ok) return setError(mapError(sr.error, t))
     if (!fr.ok) return setError(mapError(fr.error, t))
+    if (!dr.ok) return setError(mapError(dr.error, t))
     setSets(sr.data)
     setFolders(fr.data)
+    setDueSummary(dr.data)
     setError(null)
   }, [])
   useEffect(() => {
     void load()
   }, [load])
 
-  const loaded = sets !== null && folders !== null
+  const loaded = sets !== null && folders !== null && dueSummary !== null
   const active = folders ? validFilter(filter, folders) : filter
   const selectedFolder = active.kind === 'folder' ? folders?.find((f) => f.id === active.id) ?? null : null
   const counts = sets && folders ? countSets(sets, folders) : { all: 0, unsorted: 0, byFolder: {} as Record<number, number> }
@@ -83,6 +92,22 @@ export function HomePage({
                 </button>
               </>
             )}
+            <button
+              type="button"
+              className="btn btn--with-badge"
+              data-testid="btn-review-due"
+              disabled={!dueSummary || dueSummary.totalCards === 0}
+              onClick={onReview}
+            >
+              <span>{t.reviewDueBtn}</span>
+              <span
+                className="btn__badge"
+                data-testid="home-due-count"
+                data-count={dueSummary?.totalDue ?? 0}
+              >
+                {dueSummary?.totalDue ?? 0}
+              </span>
+            </button>
             <button
               type="button"
               className="btn"
