@@ -1,3 +1,71 @@
+# Этап 13: настройки и локализация (Settings and i18n)
+
+## Что сделано
+- **Чистая логика настроек (`src/shared/settings.ts`)**:
+  - Определены типы `ThemeMode` (`'light' | 'dark'`), `AppSettings` (`theme`, `language`, `defaultShuffle`, `ttsVoiceUri`, `reducedMotion`), `SettingsPatch` (`Partial<AppSettings>`), константы `SETTING_KEYS` и `MAX_TTS_VOICE_URI = 300`.
+  - Реализованы чистые функции `defaultSettings(fallbackLang)`, `parseSettings(raw, fallbackLang)` (безопасный разбор строковых значений из SQLite с возвратом к значениям по умолчанию при отсутствующих, неизвестных или поврежденных данных и ограничении URI до 300 символов) и `serializeSettingsPatch(patch)`.
+- **Слой БД, валидация и типизированный IPC (`src/shared/dbTypes.ts`, `src/main/db/validate.ts`, `src/main/db/repo.ts`, `src/main/db/handlers.ts`, `src/preload/index.ts`)**:
+  - Новые миграции БД не добавлялись (`src/main/db/migrations.ts` не изменялся, использована существующая таблица `settings`), новые npm-зависимости не добавлялись (`package.json`, `package-lock.json` и `THIRD-PARTY-NOTICES.md` не изменялись).
+  - В `window.fateqviz.db` добавлены 2 узких именованных метода (`DB_METHODS` расширен с 25 до 27, все SQL параметризованы):
+    - `getSettings()`: возвращает все строки `settings` в виде объекта `Record<string, string>` с сортировкой `ORDER BY key ASC`.
+    - `updateSettings(patch)`: валидирует в main-процессе (`vSettingsPatch`), что `patch` является непустым простым объектом только с разрешенными ключами (`theme`, `language`, `defaultShuffle`, `ttsVoiceUri`, `reducedMotion`) и корректными типами/лимитами (отклоняет лишние ключи и невалидные значения через `ValidationError`), выполняет атомарный upsert в одной транзакции SQLite (`ON CONFLICT(key) DO UPDATE`) и возвращает обновленную карту настроек.
+- **JSON-локали и живая смена языка (`src/renderer/locales/en.json`, `src/renderer/locales/ru.json`, `src/renderer/strings.ts`, `src/renderer/i18n.tsx`)**:
+  - Все EN и RU строки (включая новые строки и `aria-label` для экрана настроек) вынесены в статические JSON-файлы `en.json` и `ru.json` с полным паритетом ключей, без длинных тире и запрещенных брендов.
+  - В `src/renderer/strings.ts` сохранены экспорты `Strings`, `STRINGS`, `langOf` и `pickStrings` поверх JSON-локалей (`appTitle` равен `APP_NAME`).
+  - Создан контекст `I18nProvider` / `useI18n` (`src/renderer/i18n.tsx`), обновляющий `document.documentElement.lang` и мгновенно перерисовывающий интерфейс без перезапуска Electron.
+  - Все 20+ компонентов рендерера (`TitleBar`, `FeedbackBadge`, `HomePage`, `SetEditor`, `DeckCard`, `CardRow`, `imageControl`, `Modal`, `ConfirmDialog`, `FolderDialog`, `NewSetDialog`, `FlashcardsPage`, `LearnPage`, `TestPage`, `ReviewPage`, `MatchPage`, `ImportPage`, `ExportDialog`, `BackupDialog`, `StatsPage`, `SettingsPage`) переведены со статических импортов `lang`/`t` на `useI18n()`. В `BackupDialog` сообщения об успехе формируются динамически по текущим `lang`/`t`, чтобы текст сразу обновлялся на языке восстановленной копии.
+- **Темная тема 1930-х и встроенное отключение анимаций (`src/renderer/styles/tokens.css`, `src/renderer/styles/global.css`, `src/renderer/styles/motion.css`, `src/renderer/features/sets/sets.css`)**:
+  - Светлая палитра `:root` сохранена без изменений (`docs/PLAN.md` drift guard остается точным).
+  - Добавлен токен `--color-shadow` (`#2B1F17` в светлой теме, `#0D0907` в темной) для жестких теней `--shadow-*`, атмосферной виньетки/зерна (`global.css`) и подложки диалогов `.overlay` (`sets.css`).
+  - Добавлена темная тема `:root[data-theme='dark']` (теплый темно-кофейный фон `#17120E`, плоская темная бумага `#241C16`, кремовый текст `#F2E6CE`, мягкий пергамент `#C4B094`, винтажная бирюза `#53B8C2`, античное золото `#805717`, зеленый `#56B882`, коралловый `#F2797B`, `color-scheme: dark`). Все 9 пар WCAG-контраста в обеих темах не ниже 4.5.
+  - Добавлен режим `:root[data-reduced-motion='true']` в `tokens.css` (обнуляет все 11 токенов `--dur-*`) и `motion.css` (`animation: none`), полностью зеркалящий `@media (prefers-reduced-motion: reduce)`.
+- **Интеграция настроек и экран `SettingsPage` (`src/renderer/App.tsx`, `src/renderer/features/sets/HomePage.tsx`, `src/renderer/features/study/flashcardsState.ts`, `src/renderer/features/study/FlashcardsPage.tsx`, `src/renderer/features/study/useTts.ts`, `src/renderer/features/settings/SettingsPage.tsx`, `src/renderer/features/settings/settings.css`)**:
+  - В `App.tsx` настройки загружаются из SQLite при запуске, применяются к `document.documentElement.dataset.theme` и `dataset.reducedMotion`, передаются в `I18nProvider`, `FlashcardsPage` и `SettingsPage`, а также перезагружаются сразу после восстановления резервной копии в `BackupDialog`.
+  - В `flashcardsState.ts` обновлена `initFlashcards(cards, { shuffle, rng })`: при `shuffle: true` колода открывается перемешанной с сохранением возврата к исходному порядку при отключении; `FlashcardsPage` передает `settings.defaultShuffle`.
+  - В `useTts(fallbackLang, preferredVoiceUri?)` проброшен `preferredVoiceUri` в `selectVoiceForText`; `FlashcardsPage` и `SettingsPage` передают `settings.ttsVoiceUri`.
+  - На `HomePage` добавлена кнопка «Настройки» / «Settings» (`btn-settings`). Реализована `SettingsPage` в 1930s-рамке `.stage` на плоской бумаге `--color-paper` (переключатели темы `settings-theme-light`/`settings-theme-dark`, языка `settings-lang-en`/`settings-lang-ru`, тумблеры `role="switch"` `settings-default-shuffle` и `settings-reduced-motion`, выбор голоса TTS `settings-tts-voice` с обновлением по `voiceschanged` и показом отсутствующего сохраненного URI, кнопка проверки `btn-settings-tts-test` со встроенным SVG-уведомлением `tts-notice`, возврат по `btn-settings-back` и `Escape`).
+- **Тесты (`tests/settings.test.ts`, `tests/db.test.ts`, `tests/style.test.ts`, `src/main/smoke.ts`, `tests/smoke.test.ts`)**:
+  - Добавлен `tests/settings.test.ts` (6 тестов): `defaultSettings`, `parseSettings`, `serializeSettingsPatch`, `initFlashcards` с `shuffle: true` и возвратом исходного порядка.
+  - Расширен `tests/db.test.ts` (+2 теста, всего 35; проверка `DB_METHODS` обновлена до 27): `getSettings`, `updateSettings`, частичное слияние, валидация IPC, сохранение после переоткрытия и round-trip резервного копирования.
+  - Расширен `tests/style.test.ts` (+12 тестов, всего 54): проверки `en.json` и `ru.json` (паритет ключей, непустые строки, 0 длинных тире, 0 запрещенных брендов), все 9 WCAG-пар >= 4.5 в светлой и темной темах, обнуление всех `--dur-*` и отключение анимаций для `prefers-reduced-motion` и `[data-reduced-motion='true']`, токены и motion-ограничения в `settings.css`.
+
+## Как работает smoke для этапа 13 (`src/main/smoke.ts`, `tests/smoke.test.ts`)
+- В запуске 1: после прохождения этапов 2..12 на `HomePage` открывается `SettingsPage` через `btn-settings`. Проверяется отсутствие горизонтального переполнения при `800x560` и достижимость всех контролов по `Tab`. Затем переключается язык на английский (`settings-lang-en`): проверяется `documentElement.lang === 'en'`, `TitleBar`, `SettingsPage` и `HomePage` (`My sets`) с нулем кириллицы в элементах интерфейса. Затем переключается обратно на русский (`settings-lang-ru`): проверяется `documentElement.lang === 'ru'`, `TitleBar`, возврат по `Escape` и `HomePage` (`Мои наборы`) без постороннего английского текста в интерфейсе. Далее включаются темная тема (`data-theme="dark"`, вычисленный `--color-paper: #241c16` и `rgb(36, 28, 22)`), встроенное отключение анимаций (`--dur-flip: 0ms` без CDP), перемешивание по умолчанию и голос TTS (`smoke-ru-voice` с подменой списка голосов); проверяются кнопка `btn-settings-tts-test`, все 5 записей напрямую в SQLite `settings`, старт `FlashcardsPage` с `btn-shuffle` `aria-pressed="true"` и передача `smoke-ru-voice` в `speechSynthesis.speak`. В конце перезаписывается `smoke-backup.zip`, чтобы архив содержал все 5 настроек для запуска 3.
+- В запуске 2 (перезапуск Electron в той же temp-папке `FATEQVIZ_DATA_DIR`): сразу при старте проверяется сохранение темной темы, русского языка, `reducedMotion` (`--dur-flip: 0ms`), состояния всех 5 контролов на `SettingsPage` и активного `defaultShuffle` при открытии `FlashcardsPage`.
+- В запуске 3 (восстановление `smoke-backup.zip` в чистую temp-папку `FATEQVIZ_DATA_DIR`): сразу после восстановления проверяется мгновенное применение темной темы, русского языка, `reducedMotion`, `defaultShuffle` в `FlashcardsPage` и совпадение всех 5 строк `settings` в SQLite.
+
+## Результаты тестов (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 23 passed (23)`, `Tests 292 passed (292)`, `19.91s` (`smoke.test.ts` `19740ms`).
+- `npm run typecheck`: чисто (0 ошибок).
+- Целевые unit-тесты (`npx vitest run tests/settings.test.ts tests/db.test.ts tests/style.test.ts tests/feedback.test.tsx`): `Test Files 4 passed (4)`, `Tests 98 passed (98)`.
+- `npm test` три раза подряд после финальных правок (вне песочницы, т.к. в песочнице Electron выходит с кодом `2147483651`):
+  1. `Test Files 24 passed (24)`, `Tests 312 passed (312)`, `21.45s` (`smoke.test.ts` `21285ms`).
+  2. `Test Files 24 passed (24)`, `Tests 312 passed (312)`, `21.47s` (`smoke.test.ts` `21307ms`).
+  3. `Test Files 24 passed (24)`, `Tests 312 passed (312)`, `21.66s` (`smoke.test.ts` `21481ms`).
+- `npm run smoke:dev`: `smoke:dev OK {"rootChildren":1,"fateqviz":"object","failedLoads":0,"heading":"Мои наборы","tile":{"title":"Smoke set","count":"4 карты","tiles":1}}`.
+- `npm run screenshots`: успешно (`failedLoads: 0`, `tiles: 7`).
+- Аудит кода (`src/`, `tests/`, `docs/CHECKLIST.md`, `STEP_REPORT.md`): длинных тире (`\u2014`) `0`, упоминаний запрещенного бренда в `src/` и `tests/` `0`. Файлы `package.json`, `package-lock.json`, `THIRD-PARTY-NOTICES.md` и `src/main/db/migrations.ts` не изменялись. Остаточных процессов `electron` и `node` проекта нет. Коммиты и git-бандлы не создавались.
+
+## Скриншоты и визуальная проверка (`docs/design/screens`, 1000x700)
+- Сгенерированы и визуально проверены `stage13-settings-light.png`, `stage13-settings-dark.png`, `stage13-home-dark.png`, а также перепроверен `stage2-home.png`.
+- В ходе первичной визуальной проверки `stage13-settings-light.png` и `stage13-settings-dark.png` была выявлена ошибка flex-базиса у подписи в колонке `.settings-tts` (лишний вертикальный отступ 240px, смещавший список голосов вниз); исправлено выделением класса `.settings-tts__info` и уплотнением отступов в `settings.css`, после чего скриншоты перегенерированы и повторно проверены.
+- На финальных `stage13-settings-light.png` и `stage13-settings-dark.png` все три блока («Оформление», «Изучение и анимации», «Озвучивание» со списком голосов и кнопкой «Проверить голос») целиком и без обрезки помещаются в 1000x700 на плоской бумаге `--color-paper` с четким контрастом и иконками.
+- На `stage13-home-dark.png` теплая темная 1930s-палитра, плитки колод, бейджи, рамка-афиша и заголовок выглядят контрастно и читаемо; на `stage2-home.png` новая кнопка «Настройки» аккуратно вписывается в верхний блок кнопок без переполнения.
+
+## Выполнено и только прочитано
+- Выполнено: `npm run typecheck`, целевые unit-тесты (`settings.test.ts`, `db.test.ts`, `style.test.ts`, `feedback.test.tsx`), `npm test` (база + предварительный прогон + 3 финальных прогона подряд), `npm run smoke:dev`, `npm run screenshots` с визуальной проверкой и доработкой верстки по PNG, снимки `%APPDATA%\Fateqviz` до и после, проверка процессов (`Get-Process electron, node`), аудит статических импортов `strings.ts`, аудит длинных тире и бренда, `git status -s`, `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/CHECKLIST.md`, `STEP_REPORT.md`, `src/main/db/ipc.ts`, `src/main/backup.ts`, `src/shared/tts.ts`, `src/renderer/main.tsx`, `src/renderer/components/TitleBar.css`, `src/renderer/features/sets/draft.ts`, `src/renderer/features/study/flashcards.css`, `src/renderer/features/stats/stats.css`, `tests/feedback.test.tsx`, `tests/flashcards.test.ts`, `tests/identity.test.ts`, `scripts/screenshots.mjs`, `tsconfig.json`.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `180` файлов, `LIST_HASH=e349850a5aa8d1c06065b5fad356592c96cbcfe4284ea68413c65419643b0924`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- `%APPDATA%\Fateqviz` после: `180` файлов, `LIST_HASH=e349850a5aa8d1c06065b5fad356592c96cbcfe4284ea68413c65419643b0924`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- Полностью идентичны.
+
+## Что осталось для ручной проверки
+- В `docs/CHECKLIST.md` оставлены неотмеченными визуальная проверка `stage13-settings-light.png`, `stage13-settings-dark.png`, `stage13-home-dark.png` и `stage2-home.png` пользователем, а также ручная проверка переключения языка, темной темы, отключения анимаций, перемешивания по умолчанию и реальных голосов Windows TTS в `npm run dev` (`to verify by the user`).
+
+---
+
 # Этап 12: статистика обучения (Stats)
 
 ## Что сделано

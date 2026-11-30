@@ -1,4 +1,4 @@
-import { t } from '../strings'
+import { useI18n } from '../i18n'
 
 export type FeedbackKind = 'correct' | 'wrong'
 
@@ -9,6 +9,7 @@ export interface FeedbackBadgeProps {
 }
 
 export function FeedbackBadge({ kind, label, testid }: FeedbackBadgeProps) {
+  const { t } = useI18n()
   const isCorrect = kind === 'correct'
   const text = label ?? (isCorrect ? t.feedbackCorrect : t.feedbackWrong)
   const motionClass = isCorrect ? 'feedback-stamp' : 'feedback-shake'

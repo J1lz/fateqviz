@@ -10,13 +10,22 @@ export interface FlashcardsState {
   readonly termFirst: boolean
 }
 
-export function initFlashcards(cards: readonly Card[]): FlashcardsState {
+export interface InitFlashcardsOptions {
+  shuffle?: boolean
+  rng?: () => number
+}
+
+export function initFlashcards(cards: readonly Card[], options: InitFlashcardsOptions = {}): FlashcardsState {
+  const original = cards.map((c) => ({ ...c }))
+  const baseOrder = original.map((_, i) => i)
+  const shuffled = options.shuffle === true
+  const order = shuffled ? shuffle(baseOrder, options.rng) : baseOrder
   return {
-    original: cards.map((c) => ({ ...c })),
-    order: cards.map((_, i) => i),
+    original,
+    order,
     index: 0,
     flipped: false,
-    shuffled: false,
+    shuffled,
     termFirst: true
   }
 }

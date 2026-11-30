@@ -1,5 +1,6 @@
 // Types shared by main, preload and renderer. Timestamps are unix milliseconds.
 import type { MatchSessionResult } from './match'
+import type { AppSettings, SettingsPatch, ThemeMode } from './settings'
 import type { CardState, SrsRating } from './srs'
 import type {
   CardHistoryRow,
@@ -15,6 +16,7 @@ import type {
 } from './stats'
 
 export type {
+  AppSettings,
   CardHistoryRow,
   CardState,
   CardStateCounts,
@@ -23,11 +25,13 @@ export type {
   LogStudyAnswersResult,
   MatchSessionResult,
   SetStatsRow,
+  SettingsPatch,
   SrsRating,
   StatsOverview,
   StatsTotals,
   StudyAnswerEntry,
-  StudyLogMode
+  StudyLogMode,
+  ThemeMode
 }
 
 export interface Folder {
@@ -171,4 +175,6 @@ export interface DbApi {
   logStudyAnswers(entries: StudyAnswerEntry[]): Promise<Result<LogStudyAnswersResult>>
   getStatsOverview(days?: number, now?: number, tzOffsetMinutes?: number): Promise<Result<StatsOverview>>
   getSetCardHistory(setId: number): Promise<Result<CardHistoryRow[]>>
+  getSettings(): Promise<Result<Record<string, string>>>
+  updateSettings(patch: SettingsPatch): Promise<Result<Record<string, string>>>
 }

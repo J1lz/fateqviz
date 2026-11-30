@@ -1,4 +1,5 @@
-import { LIMITS, type SrsRating, type StudyAnswerEntry } from '../../shared/dbTypes'
+import { LIMITS, type SettingsPatch, type SrsRating, type StudyAnswerEntry } from '../../shared/dbTypes'
+import { MAX_TTS_VOICE_URI, SETTING_KEYS } from '../../shared/settings'
 
 export class ValidationError extends Error {}
 const bad = (m: string): never => {
@@ -111,4 +112,42 @@ export function vTzOffsetMinutes(v: unknown): number {
   return typeof v === 'number' && Number.isSafeInteger(v) && v >= -MAX_TZ_OFFSET_MINUTES && v <= MAX_TZ_OFFSET_MINUTES
     ? v
     : bad(`tzOffsetMinutes must be an integer between ${-MAX_TZ_OFFSET_MINUTES} and ${MAX_TZ_OFFSET_MINUTES}`)
+}
+
+const ALLOWED_SETTING_KEYS = new Set<string>(Object.values(SETTING_KEYS))
+
+export function vSettingsPatch(v: unknown): SettingsPatch {
+  const o = obj(v, 'settings')
+  const proto = Object.getPrototypeOf(o)
+  if (proto !== Object.prototype && proto !== null) {
+    return bad('settings must be a plain object')
+  }
+  const keys = Object.keys(o)
+  if (keys.length === 0) {
+    return bad('settings patch must not be empty')
+  }
+
+  const patch: SettingsPatch = {}
+  for (const key of keys) {
+    if (!ALLOWED_SETTING_KEYS.has(key)) {
+      return bad(`unknown setting key: ${key}`)
+    }
+    const val = o[key]
+    if (key === SETTING_KEYS.theme) {
+      if (val !== 'light' && val !== 'dark') return bad('theme must be light or dark')
+      patch.theme = val
+    } else if (key === SETTING_KEYS.language) {
+      if (val !== 'en' && val !== 'ru') return bad('language must be en or ru')
+      patch.language = val
+    } else if (key === SETTING_KEYS.defaultShuffle) {
+      if (typeof val !== 'boolean') return bad('defaultShuffle must be a boolean')
+      patch.defaultShuffle = val
+    } else if (key === SETTING_KEYS.ttsVoiceUri) {
+      patch.ttsVoiceUri = vText(val, MAX_TTS_VOICE_URI, 'ttsVoiceUri', true)
+    } else if (key === SETTING_KEYS.reducedMotion) {
+      if (typeof val !== 'boolean') return bad('reducedMotion must be a boolean')
+      patch.reducedMotion = val
+    }
+  }
+  return patch
 }

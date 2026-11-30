@@ -21,7 +21,7 @@ function hasSpeechSynthesis(): boolean {
   )
 }
 
-export function useTts(fallbackLang: TtsFallbackLang): UseTtsResult {
+export function useTts(fallbackLang: TtsFallbackLang, preferredVoiceUri?: string): UseTtsResult {
   const supported = hasSpeechSynthesis()
   const [speaking, setSpeaking] = useState(false)
   const [notice, setNotice] = useState<TtsNoticeKind | null>(null)
@@ -94,7 +94,11 @@ export function useTts(fallbackLang: TtsFallbackLang): UseTtsResult {
         liveVoices = []
       }
       const voicePool = liveVoices.length > 0 ? liveVoices : voicesRef.current
-      const selection = selectVoiceForText(text, voicePool, { fallbackLang })
+      const preferred = preferredVoiceUri?.trim() || undefined
+      const selection = selectVoiceForText(text, voicePool, {
+        fallbackLang,
+        preferredVoiceUri: preferred
+      })
 
       if (selection.status === 'no-voices') {
         setNotice('no-voices')
@@ -150,7 +154,7 @@ export function useTts(fallbackLang: TtsFallbackLang): UseTtsResult {
         setNotice('unsupported')
       }
     },
-    [fallbackLang, stop, supported]
+    [fallbackLang, preferredVoiceUri, stop, supported]
   )
 
   return { supported, speaking, notice, speak, stop, clearNotice }

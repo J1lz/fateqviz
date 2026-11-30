@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { Card } from '../../../shared/dbTypes'
-import { t } from '../../strings'
+import { useI18n } from '../../i18n'
 import { cardEdit } from './draft'
 import { CardImageControl } from './imageControl'
 import { ErrorNote } from './Modal'
@@ -25,6 +25,7 @@ interface Props {
 }
 
 export function CardRow({ card, n, first, last, imageBusy = false, onSave, onMove, onDelete, onPickImage, onRemoveImage }: Props) {
+  const { t } = useI18n()
   const [term, setTerm] = useState(card.term)
   const [definition, setDefinition] = useState(card.definition)
   const [error, setError] = useState<string | null>(null)

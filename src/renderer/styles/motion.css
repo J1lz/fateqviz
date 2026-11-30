@@ -178,3 +178,13 @@
     animation: none;
   }
 }
+
+:root[data-reduced-motion='true'] .content:has(> .stage)::before,
+:root[data-reduced-motion='true'] .page-enter,
+:root[data-reduced-motion='true'] .deck--stagger,
+:root[data-reduced-motion='true'] .fcard__motion--next,
+:root[data-reduced-motion='true'] .fcard__motion--prev,
+:root[data-reduced-motion='true'] .feedback-stamp,
+:root[data-reduced-motion='true'] .feedback-shake {
+  animation: none;
+}

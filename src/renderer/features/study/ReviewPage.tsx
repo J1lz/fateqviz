@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { DueCard, SrsRating } from '../../../shared/dbTypes'
 import { formatInterval, previewRatings, SRS_RATINGS } from '../../../shared/srs'
-import { lang, t } from '../../strings'
+import { useI18n } from '../../i18n'
 import { callApi, mapError } from '../sets/draft'
 import { ErrorNote } from '../sets/Modal'
 import '../sets/sets.css'
@@ -16,6 +16,7 @@ type RatingStats = Record<SrsRating, number>
 const emptyStats = (): RatingStats => ({ 1: 0, 2: 0, 3: 0, 4: 0 })
 
 export function ReviewPage({ setId, onBack }: { setId: number | null; onBack: () => void }) {
+  const { lang, t } = useI18n()
   const [phase, setPhase] = useState<Phase>('loading')
   const [queue, setQueue] = useState<DueCard[]>([])
   const [index, setIndex] = useState(0)
@@ -89,7 +90,7 @@ export function ReviewPage({ setId, onBack }: { setId: number | null; onBack: ()
       setQueue([])
       setPhase('empty')
     }
-  }, [setId])
+  }, [setId, t])
 
   useEffect(() => {
     void loadDue()
@@ -116,7 +117,7 @@ export function ReviewPage({ setId, onBack }: { setId: number | null; onBack: ()
     setStats(emptyStats())
     setPreviewNow(Date.now())
     setPhase('active')
-  }, [setId, submitting])
+  }, [setId, submitting, t])
 
   const card = phase === 'active' ? queue[index] ?? null : null
   const previews = useMemo(() => {
@@ -150,7 +151,7 @@ export function ReviewPage({ setId, onBack }: { setId: number | null; onBack: ()
         setPhase('finish')
       }
     },
-    [card, index, phase, queue.length, revealed, submitting]
+    [card, index, phase, queue.length, revealed, submitting, t]
   )
 
   useEffect(() => {

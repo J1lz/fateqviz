@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react'
 import type { Folder } from '../../../shared/dbTypes'
-import { t } from '../../strings'
+import { useI18n } from '../../i18n'
 import { callApi, mapError } from './draft'
 import { checkFolderName } from './folders'
 import { ErrorNote, Modal } from './Modal'
@@ -16,6 +16,7 @@ export function FolderDialog({
   onSaved: (f: Folder) => void
   onCancel: () => void
 }) {
+  const { t } = useI18n()
   const [name, setName] = useState(folder?.name ?? '')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)

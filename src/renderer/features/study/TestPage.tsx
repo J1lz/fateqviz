@@ -13,7 +13,8 @@ import {
   type TestResult
 } from '../../../shared/testgen'
 import { FeedbackBadge } from '../../components/FeedbackBadge'
-import { t } from '../../strings'
+import { useI18n } from '../../i18n'
+import type { Strings } from '../../strings'
 import { callApi, mapError } from '../sets/draft'
 import { ErrorNote } from '../sets/Modal'
 import '../sets/sets.css'
@@ -29,7 +30,7 @@ const TYPE_OPTIONS: readonly { type: TestQuestionType; testid: string }[] = [
   { type: 'matching', testid: 'test-type-matching' }
 ]
 
-function typeLabel(type: TestQuestionType): string {
+function typeLabel(type: TestQuestionType, t: Strings): string {
   switch (type) {
     case 'mcq':
       return t.testTypeMcq
@@ -43,6 +44,7 @@ function typeLabel(type: TestQuestionType): string {
 }
 
 export function TestPage({ setId, onBack }: { setId: number; onBack: () => void }) {
+  const { t } = useI18n()
   const [set, setSet] = useState<SetWithCount | null>(null)
   const [cards, setCards] = useState<Card[]>([])
   const [error, setError] = useState<string | null>(null)
@@ -77,7 +79,7 @@ export function TestPage({ setId, onBack }: { setId: number; onBack: () => void 
       setResult(null)
       setError(null)
     })()
-  }, [setId])
+  }, [setId, t])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -143,7 +145,7 @@ export function TestPage({ setId, onBack }: { setId: number; onBack: () => void 
     setAnswers({})
     setResult(null)
     scrollRef.current?.scrollTo({ top: 0 })
-  }, [cards, countRaw, selectedTypes])
+  }, [cards, countRaw, selectedTypes, t])
 
   const setAnswer = useCallback((id: string, value: string) => {
     setAnswers((cur) => ({ ...cur, [id]: value }))
@@ -170,7 +172,7 @@ export function TestPage({ setId, onBack }: { setId: number; onBack: () => void 
         void callApi(window.fateqviz.db.logStudyAnswers(entries.slice(i, i + 500)))
       }
     }
-  }, [test, result, answers])
+  }, [test, result, answers, t])
 
   const resetToConfig = useCallback(() => {
     setTest(null)
@@ -276,7 +278,7 @@ export function TestPage({ setId, onBack }: { setId: number; onBack: () => void 
                           <span className="test-type-toggle__box" aria-hidden="true">
                             {checked && <CheckSvg className="test-type-toggle__check" />}
                           </span>
-                          <span className="test-type-toggle__text">{typeLabel(opt.type)}</span>
+                          <span className="test-type-toggle__text">{typeLabel(opt.type, t)}</span>
                         </label>
                       )
                     })}
@@ -428,6 +430,7 @@ function QuestionCard({
   gradedById: Map<string, GradedItem>
   onAnswer: (id: string, value: string) => void
 }) {
+  const { t } = useI18n()
   return (
     <article
       className="test-card test-q"
@@ -437,7 +440,7 @@ function QuestionCard({
     >
       <div className="test-card__inner">
         <div className="test-q__head">
-          <span className="fcard__badge">{typeLabel(question.type)}</span>
+          <span className="fcard__badge">{typeLabel(question.type, t)}</span>
           <span className="test-q__num">
             {t.testQuestionNum} {index + 1}
           </span>

@@ -66,6 +66,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(s.homeTabs).toContain('btn-stats')
   expect(s.homeTabs).toContain('btn-backup')
   expect(s.homeTabs).toContain('btn-import')
+  expect(s.homeTabs).toContain('btn-settings')
   expect(s.homeTabs).toContain('btn-new-set')
   expect(s.homeTabs).toContain('btn-empty-new')
   expect(s.dialogOpened).toBe(true)
@@ -278,7 +279,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(s.renamePrefilled).toBe(true)
   expect(s.duplicateFolderError).toBe(true)
   expect(s.renamedHeading).toBe(true)
-  for (const id of ['btn-rename-folder', 'btn-delete-folder', 'btn-review-due', 'btn-stats', 'btn-backup', 'btn-import', 'btn-new-set', 'pill-all', 'pill-unsorted', 'pill-folder', 'btn-new-folder', 'deck']) {
+  for (const id of ['btn-rename-folder', 'btn-delete-folder', 'btn-review-due', 'btn-stats', 'btn-backup', 'btn-import', 'btn-settings', 'btn-new-set', 'pill-all', 'pill-unsorted', 'pill-folder', 'btn-new-folder', 'deck']) {
     expect(s.folderHomeTabs, id).toContain(id)
   }
   expect(s.noHorizOverflow).toBe(true)
@@ -366,6 +367,36 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(s.statsOpenedFromEditor).toBe(true)
   expect(s.statsEditorPreselected).toBe(true)
   expect(s.statsBackReturnedEditor).toBe(true)
+  expect(s.settingsOpened).toBe(true)
+  expect(s.settingsNoHorizOverflowMin).toBe(true)
+  for (const id of [
+    'settings-theme-light',
+    'settings-theme-dark',
+    'settings-lang-en',
+    'settings-lang-ru',
+    'settings-default-shuffle',
+    'settings-reduced-motion',
+    'settings-tts-voice',
+    'btn-settings-tts-test'
+  ]) {
+    expect(s.settingsTabs, id).toContain(id)
+  }
+  expect(s.settingsEnLiveOk).toBe(true)
+  expect(s.settingsEscapeReturnedHome).toBe(true)
+  expect(s.settingsRuLiveOk).toBe(true)
+  expect(s.settingsDarkThemeOk).toBe(true)
+  expect(s.settingsReducedMotionOk).toBe(true)
+  expect(s.settingsDefaultShuffleChecked).toBe(true)
+  expect(s.settingsTtsTestVoiceUri).toBe('smoke-ru-voice')
+  expect(s.settingsDbMap).toEqual({
+    defaultShuffle: '1',
+    language: 'ru',
+    reducedMotion: '1',
+    theme: 'dark',
+    ttsVoiceUri: 'smoke-ru-voice'
+  })
+  expect(s.settingsFlashcardsDefaultShuffle).toBe(true)
+  expect(s.settingsFlashcardsTtsVoiceUri).toBe('smoke-ru-voice')
 
   // Copy backup created in launch 1 into a brand-new clean temp folder for launch 3
   copyFileSync(join(dataDir, 'smoke-export', 'smoke-backup.zip'), join(dataDir3, 'restore-input.zip'))
@@ -374,6 +405,16 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   const b = launch(dataDir, '2')
   const n = b.scenario
   expect(b.crash).toBeUndefined()
+  expect(n.persistedThemeDark).toBe(true)
+  expect(n.persistedLangRu).toBe(true)
+  expect(n.persistedReducedMotion).toBe(true)
+  expect(n.persistedSettingsControls).toEqual({
+    darkPressed: true,
+    ruPressed: true,
+    shuffleChecked: true,
+    motionChecked: true,
+    ttsVoice: 'smoke-ru-voice'
+  })
   expect(n.persistedDueCount).toBe(s.reviewDueAfter)
   expect(n.persistedStatsOpened).toBe(true)
   expect(n.persistedStatsReviews).toBe(s.statsExpectedReviews)
@@ -399,6 +440,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(n.homeTabs).toContain('btn-stats')
   expect(n.homeTabs).toContain('btn-backup')
   expect(n.homeTabs).toContain('btn-import')
+  expect(n.homeTabs).toContain('btn-settings')
   expect(n.homeTabs).toContain('btn-new-set')
   expect(n.editorOpened).toBe(true)
   expect(n.terms).toEqual(['T3 edited', 'T1', 'T5', 'T4'])
@@ -406,6 +448,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(n.persistedEditorThumbLoaded).toBe(true)
   expect(n.persistedImageFileExists).toBe(true)
   expect(n.studyReopened).toBe(true)
+  expect(n.persistedDefaultShufflePressed).toBe(true)
   expect(n.persistedStarPressed).toBe(true)
   expect(n.persistedFlashcardImageLoaded).toBe(true)
   expect(n.secondCardUnstarred).toBe(true)
@@ -441,6 +484,16 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(r3.setsAfterCancel).toBe(0)
   expect(r3.restoreSuccess).toBe(true)
   expect(r3.restoreSuccessIcon).toBe(true)
+  expect(r3.restoredThemeDark).toBe(true)
+  expect(r3.restoredLangRu).toBe(true)
+  expect(r3.restoredReducedMotion).toBe(true)
+  expect(r3.restoredDbSettings).toEqual({
+    defaultShuffle: '1',
+    language: 'ru',
+    reducedMotion: '1',
+    theme: 'dark',
+    ttsVoiceUri: 'smoke-ru-voice'
+  })
   expect(r3.restoredPills).toEqual({
     all: '4',
     unsorted: '2',
@@ -459,6 +512,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(r3.restoredDbReviews).toBe(s.statsExpectedReviews)
   expect(r3.restoredDbCardStates).toBe(5)
   expect(r3.restoredEditorThumbLoaded).toBe(true)
+  expect(r3.restoredDefaultShufflePressed).toBe(true)
   expect(r3.restoredStarPressed).toBe(true)
   expect(r3.restoredFlashcardImageLoaded).toBe(true)
   expect(r3.preRestoreBakCreated).toBe(true)

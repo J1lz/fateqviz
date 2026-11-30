@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { SetWithCount } from '../../../shared/dbTypes'
 import { cardImageUrl } from '../../../shared/media'
-import { lang, t } from '../../strings'
+import { useI18n } from '../../i18n'
+import type { Strings } from '../../strings'
 import { callApi, mapError } from '../sets/draft'
 import { ErrorNote } from '../sets/Modal'
 import '../sets/sets.css'
@@ -30,12 +31,25 @@ type StudySession = {
   dir: 'none' | 'next' | 'prev'
 }
 
-export function FlashcardsPage({ setId, onBack }: { setId: number; onBack: () => void }) {
+export function FlashcardsPage({
+  setId,
+  defaultShuffle = false,
+  ttsVoiceUri = '',
+  onBack
+}: {
+  setId: number
+  defaultShuffle?: boolean
+  ttsVoiceUri?: string
+  onBack: () => void
+}) {
+  const { lang, t } = useI18n()
   const [set, setSet] = useState<SetWithCount | null>(null)
   const [session, setSession] = useState<StudySession | null>(null)
   const [error, setError] = useState<string | null>(null)
   const cardRef = useRef<HTMLDivElement>(null)
-  const tts = useTts(lang)
+  const defaultShuffleRef = useRef(defaultShuffle)
+  defaultShuffleRef.current = defaultShuffle
+  const tts = useTts(lang, ttsVoiceUri)
   const handleBack = useCallback(() => {
     tts.stop()
     tts.clearNotice()
@@ -53,10 +67,10 @@ export function FlashcardsPage({ setId, onBack }: { setId: number; onBack: () =>
       if (!sr.ok) return setError(mapError(sr.error, t))
       if (!cr.ok) return setError(mapError(cr.error, t))
       setSet(sr.data)
-      setSession({ state: initFlashcards(cr.data), seq: 0, dir: 'none' })
+      setSession({ state: initFlashcards(cr.data, { shuffle: defaultShuffleRef.current }), seq: 0, dir: 'none' })
       setError(null)
     })()
-  }, [setId])
+  }, [setId, t])
 
   const state = session?.state ?? null
   const loaded = set !== null && state !== null
@@ -103,7 +117,7 @@ export function FlashcardsPage({ setId, onBack }: { setId: number; onBack: () =>
     }
     setError(null)
     setSession((cur) => (cur ? { ...cur, state: updateCardStar(cur.state, r.data.id, r.data.starred) } : cur))
-  }, [card])
+  }, [card, t])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -156,7 +170,7 @@ export function FlashcardsPage({ setId, onBack }: { setId: number; onBack: () =>
   const showImageOnFront = Boolean(imageUrl && state && !state.termFirst)
   const showImageOnBack = Boolean(imageUrl && state && state.termFirst)
   const visibleText = faces ? (state?.flipped ? faces.answer : faces.prompt) : ''
-  const ttsNoticeText = ttsNoticeMessage(tts.notice)
+  const ttsNoticeText = ttsNoticeMessage(tts.notice, t)
 
   useEffect(() => {
     tts.stop()
@@ -374,7 +388,7 @@ export function FlashcardsPage({ setId, onBack }: { setId: number; onBack: () =>
 
             {ttsNoticeText && (
               <p className="study__tts-notice" role="status" data-testid="tts-notice">
-                <TtsNoticeIcon />
+                <TtsNoticeIcon label={t.ttsNoticeIcon} />
                 <span>{ttsNoticeText}</span>
               </p>
             )}
@@ -387,7 +401,7 @@ export function FlashcardsPage({ setId, onBack }: { setId: number; onBack: () =>
   )
 }
 
-function ttsNoticeMessage(kind: TtsNoticeKind | null): string | null {
+function ttsNoticeMessage(kind: TtsNoticeKind | null, t: Strings): string | null {
   if (kind === 'unsupported') return t.ttsErrUnsupported
   if (kind === 'no-voices') return t.ttsErrNoVoices
   if (kind === 'missing-ru-voice') return t.ttsErrMissingRuVoice
@@ -405,9 +419,9 @@ function SpeakerIcon({ speaking }: { speaking: boolean }) {
   )
 }
 
-function TtsNoticeIcon() {
+function TtsNoticeIcon({ label }: { label: string }) {
   return (
-    <svg className="study__tts-icon" viewBox="0 0 20 20" aria-label={t.ttsNoticeIcon} focusable="false">
+    <svg className="study__tts-icon" viewBox="0 0 20 20" aria-label={label} focusable="false">
       <circle cx="10" cy="10" r="8" />
       <path d="M10 6.5v4.5M10 13.8h.01" />
     </svg>

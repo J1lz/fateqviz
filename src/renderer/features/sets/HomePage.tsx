@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { DueSummary, Folder, SetWithCount } from '../../../shared/dbTypes'
 import { setCountLabel } from '../../../shared/plural'
-import { lang, t } from '../../strings'
+import { useI18n } from '../../i18n'
 import { ConfirmDialog } from './ConfirmDialog'
 import { DeckCard } from './DeckCard'
 import { callApi, mapError } from './draft'
@@ -14,19 +14,26 @@ import './sets.css'
 
 export function HomePage({
   filter,
+  settingsLoaded = true,
   onFilter,
   onOpen,
   onImport,
   onReview,
-  onStats
+  onStats,
+  onSettings,
+  onRestoredSettings
 }: {
   filter: Filter
+  settingsLoaded?: boolean
   onFilter: (f: Filter) => void
   onOpen: (id: number) => void
   onImport: (folderId: number | null) => void
   onReview: () => void
   onStats: () => void
+  onSettings: () => void
+  onRestoredSettings: () => Promise<void>
 }) {
+  const { lang, t } = useI18n()
   const [sets, setSets] = useState<SetWithCount[] | null>(null)
   const [folders, setFolders] = useState<Folder[] | null>(null)
   const [dueSummary, setDueSummary] = useState<DueSummary | null>(null)
@@ -49,12 +56,12 @@ export function HomePage({
     setFolders(fr.data)
     setDueSummary(dr.data)
     setError(null)
-  }, [])
+  }, [t])
   useEffect(() => {
     void load()
   }, [load])
 
-  const loaded = sets !== null && folders !== null && dueSummary !== null
+  const loaded = settingsLoaded && sets !== null && folders !== null && dueSummary !== null
   const active = folders ? validFilter(filter, folders) : filter
   const selectedFolder = active.kind === 'folder' ? folders?.find((f) => f.id === active.id) ?? null : null
   const counts = sets && folders ? countSets(sets, folders) : { all: 0, unsorted: 0, byFolder: {} as Record<number, number> }
@@ -134,6 +141,14 @@ export function HomePage({
             >
               {t.importBtn}
             </button>
+            <button
+              type="button"
+              className="btn"
+              data-testid="btn-settings"
+              onClick={onSettings}
+            >
+              {t.settingsBtn}
+            </button>
             <button type="button" className="btn btn--primary" data-testid="btn-new-set" onClick={() => setCreating(true)}>
               + {t.newSet}
             </button>
@@ -204,6 +219,7 @@ export function HomePage({
         <BackupDialog
           onClose={() => setBackupOpen(false)}
           onRestored={async () => {
+            await onRestoredSettings()
             onFilter(ALL)
             await load()
           }}

@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { ExportSetFormat, SetWithCount } from '../../../shared/dbTypes'
 import { cardCountLabel } from '../../../shared/plural'
-import { lang, t } from '../../strings'
+import { useI18n } from '../../i18n'
 import { callApi } from '../sets/draft'
 import { ErrorNote, Modal } from '../sets/Modal'
 import '../sets/sets.css'
@@ -16,6 +16,7 @@ export function ExportDialog({
   cardCount: number
   onClose: () => void
 }) {
+  const { lang, t } = useI18n()
   const [busy, setBusy] = useState(false)
   const [success, setSuccess] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)

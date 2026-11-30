@@ -29,7 +29,9 @@ const db: DbApi = {
   logStudyAnswers: (entries) => ipcRenderer.invoke('db:logStudyAnswers', entries),
   getStatsOverview: (days, now, tzOffsetMinutes) =>
     ipcRenderer.invoke('db:getStatsOverview', days, now, tzOffsetMinutes),
-  getSetCardHistory: (setId) => ipcRenderer.invoke('db:getSetCardHistory', setId)
+  getSetCardHistory: (setId) => ipcRenderer.invoke('db:getSetCardHistory', setId),
+  getSettings: () => ipcRenderer.invoke('db:getSettings'),
+  updateSettings: (patch) => ipcRenderer.invoke('db:updateSettings', patch)
 }
 
 const backup: BackupApi = {

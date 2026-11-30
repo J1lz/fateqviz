@@ -193,6 +193,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
   const reviewLoaded = () => until(() => js<boolean>(`${q('review')}?.dataset.loaded === 'true'`))
   const matchLoaded = () => until(() => js<boolean>(`${q('match')}?.dataset.loaded === 'true'`))
   const statsLoaded = () => until(() => js<boolean>(`${q('stats')}?.dataset.loaded === 'true'`))
+  const settingsLoaded = () => until(() => js<boolean>(`${q('settings')}?.dataset.loaded === 'true'`))
   const importLoaded = () => until(() => js<boolean>(`${q('import')}?.dataset.loaded === 'true'`))
   const tile = async () => ({ title: await text('deck-title'), count: await text('deck-count'), tiles: await count('deck') })
   const tileTitles = () => js<string[]>(`[...document.querySelectorAll('[data-testid="deck-title"]')].map(e => e.textContent)`)
@@ -220,7 +221,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await homeLoaded()
     a.emptyShown = await exists('empty')
     await js('document.activeElement?.blur()')
-    a.homeTabs = await tabs(14)
+    a.homeTabs = await tabs(16)
 
     // dialog: role, aria, focus in, trap, Escape, focus back to the opener
     await focus('btn-new-set')
@@ -996,7 +997,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('pill-folder')
     await until(async () => (await count('deck')) === 2)
     await js('document.activeElement?.blur()')
-    a.folderHomeTabs = await tabs(18)
+    a.folderHomeTabs = await tabs(20)
     a.noHorizOverflow = await js('document.documentElement.scrollWidth <= window.innerWidth')
 
     // Stage 7: Import screen from folder (checks folder preselect + Escape back), then from All sets
@@ -1414,13 +1415,278 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('btn-back')
     await homeLoaded()
 
+    // Stage 13: Settings and live i18n (EN/RU), dark theme, in-app reduced motion, default shuffle, TTS voice
+    await click('btn-settings')
+    a.settingsOpened = (await waitFor('settings')) && (await settingsLoaded())
+
+    win.setSize(800, 560)
+    await wait(120)
+    a.settingsNoHorizOverflowMin = await js<boolean>(
+      `document.documentElement.scrollWidth <= window.innerWidth && (${q('settings')}?.scrollWidth ?? 0) <= window.innerWidth`
+    )
+    win.setSize(1000, 700)
+    await wait(120)
+
+    await focus('btn-settings-back')
+    a.settingsTabs = await tabs(12)
+
+    // Switch live to English: check SettingsPage, TitleBar, and HomePage with zero Cyrillic in UI chrome
+    await click('settings-lang-en')
+    await until(async () => (await text('settings-heading')) === 'Settings')
+    const enCheck = await js<{
+      docLang: string
+      heading: string | null
+      minLabel: string | null
+      closeLabel: string | null
+      settingsNoCyrillic: boolean
+    }>(`(() => {
+      const texts = []
+      for (const el of document.querySelectorAll('[data-testid="settings"] h1, [data-testid="settings"] h2, [data-testid="settings"] label, [data-testid="settings"] p, [data-testid="settings"] button, [data-testid="settings"] .settings-row__label, [data-testid="settings"] .settings__hint-pill')) {
+        if (el.getAttribute('data-testid') === 'settings-lang-ru') continue
+        texts.push(el.textContent || '')
+      }
+      const tb = [
+        document.querySelector('[data-testid="btn-minimize"]')?.getAttribute('aria-label') || '',
+        document.querySelector('[data-testid="btn-maximize"]')?.getAttribute('aria-label') || '',
+        document.querySelector('[data-testid="btn-close"]')?.getAttribute('aria-label') || ''
+      ]
+      const joined = texts.concat(tb).join(' ')
+      return {
+        docLang: document.documentElement.lang,
+        heading: ${q('settings-heading')}?.textContent ?? null,
+        minLabel: document.querySelector('[data-testid="btn-minimize"]')?.getAttribute('aria-label') ?? null,
+        closeLabel: document.querySelector('[data-testid="btn-close"]')?.getAttribute('aria-label') ?? null,
+        settingsNoCyrillic: !/[\\u0400-\\u04FF]/.test(joined)
+      }
+    })()`)
+    await click('btn-settings-back')
+    await waitFor('home')
+    await homeLoaded()
+    const enHomeCheck = await js<{ heading: string | null; settingsBtn: string | null; homeChromeNoCyrillic: boolean }>(`(() => {
+      const ids = ['home-heading', 'btn-review-due', 'btn-stats', 'btn-backup', 'btn-import', 'btn-settings', 'btn-new-set', 'pill-all', 'pill-unsorted', 'btn-new-folder']
+      const joined = ids.map(id => document.querySelector('[data-testid="' + id + '"]')?.textContent || '').join(' ')
+      return {
+        heading: ${q('home-heading')}?.textContent ?? null,
+        settingsBtn: ${q('btn-settings')}?.textContent ?? null,
+        homeChromeNoCyrillic: !/[\\u0400-\\u04FF]/.test(joined)
+      }
+    })()`)
+    a.settingsEnLiveOk =
+      enCheck.docLang === 'en' &&
+      enCheck.heading === 'Settings' &&
+      enCheck.minLabel === 'Minimize' &&
+      enCheck.closeLabel === 'Close' &&
+      enCheck.settingsNoCyrillic &&
+      enHomeCheck.heading === 'My sets' &&
+      enHomeCheck.settingsBtn === 'Settings' &&
+      enHomeCheck.homeChromeNoCyrillic
+
+    // Reopen Settings and switch live to Russian: check SettingsPage, TitleBar, Escape back, and HomePage with zero stray English chrome
+    await click('btn-settings')
+    await waitFor('settings')
+    await settingsLoaded()
+    await click('settings-lang-ru')
+    await until(async () => (await text('settings-heading')) === 'Настройки')
+    const ruCheck = await js<{
+      docLang: string
+      heading: string | null
+      minLabel: string | null
+      closeLabel: string | null
+      settingsNoStrayEn: boolean
+    }>(`(() => {
+      const texts = []
+      for (const el of document.querySelectorAll('[data-testid="settings"] h1, [data-testid="settings"] h2, [data-testid="settings"] label, [data-testid="settings"] p, [data-testid="settings"] button, [data-testid="settings"] .settings-row__label, [data-testid="settings"] .settings__hint-pill')) {
+        if (el.getAttribute('data-testid') === 'settings-lang-en') continue
+        texts.push(el.textContent || '')
+      }
+      const tb = [
+        document.querySelector('[data-testid="btn-minimize"]')?.getAttribute('aria-label') || '',
+        document.querySelector('[data-testid="btn-maximize"]')?.getAttribute('aria-label') || '',
+        document.querySelector('[data-testid="btn-close"]')?.getAttribute('aria-label') || ''
+      ]
+      const cleaned = texts.concat(tb).join(' ').replace(/Fateqviz|Windows|Esc/g, '')
+      return {
+        docLang: document.documentElement.lang,
+        heading: ${q('settings-heading')}?.textContent ?? null,
+        minLabel: document.querySelector('[data-testid="btn-minimize"]')?.getAttribute('aria-label') ?? null,
+        closeLabel: document.querySelector('[data-testid="btn-close"]')?.getAttribute('aria-label') ?? null,
+        settingsNoStrayEn: !/[A-Za-z]/.test(cleaned)
+      }
+    })()`)
+    await key('Escape')
+    a.settingsEscapeReturnedHome = (await waitFor('home')) && (await homeLoaded())
+    const ruHomeCheck = await js<{ heading: string | null; settingsBtn: string | null; homeChromeNoStrayEn: boolean }>(`(() => {
+      const ids = ['home-heading', 'btn-review-due', 'btn-stats', 'btn-backup', 'btn-import', 'btn-settings', 'btn-new-set', 'pill-all', 'pill-unsorted', 'btn-new-folder']
+      const joined = ids.map(id => document.querySelector('[data-testid="' + id + '"]')?.textContent || '').join(' ')
+      return {
+        heading: ${q('home-heading')}?.textContent ?? null,
+        settingsBtn: ${q('btn-settings')}?.textContent ?? null,
+        homeChromeNoStrayEn: !/[A-Za-z]/.test(joined)
+      }
+    })()`)
+    a.settingsRuLiveOk =
+      ruCheck.docLang === 'ru' &&
+      ruCheck.heading === 'Настройки' &&
+      ruCheck.minLabel === 'Свернуть' &&
+      ruCheck.closeLabel === 'Закрыть' &&
+      ruCheck.settingsNoStrayEn &&
+      ruHomeCheck.heading === 'Мои наборы' &&
+      ruHomeCheck.settingsBtn === 'Настройки' &&
+      ruHomeCheck.homeChromeNoStrayEn
+
+    // Reopen Settings: enable Dark theme, in-app Reduced Motion, Default Shuffle, and preferred TTS voice
+    await click('btn-settings')
+    await waitFor('settings')
+    await settingsLoaded()
+    await click('settings-theme-dark')
+    await until(() => js<boolean>(`document.documentElement.dataset.theme === 'dark'`))
+    a.settingsDarkThemeOk = await js<boolean>(`(() => {
+      const root = getComputedStyle(document.documentElement)
+      const paperVar = root.getPropertyValue('--color-paper').trim().toLowerCase()
+      const bodyBg = getComputedStyle(document.querySelector('.stage__body')).backgroundColor
+      return document.documentElement.dataset.theme === 'dark' && paperVar === '#241c16' && bodyBg === 'rgb(36, 28, 22)'
+    })()`)
+
+    await click('settings-reduced-motion')
+    await until(() => js<boolean>(`document.documentElement.dataset.reducedMotion === 'true'`))
+    a.settingsReducedMotionOk = await js<boolean>(`(() => {
+      const root = getComputedStyle(document.documentElement)
+      return ${q('settings-reduced-motion')}?.getAttribute('aria-checked') === 'true' &&
+        document.documentElement.dataset.reducedMotion === 'true' &&
+        root.getPropertyValue('--dur-flip').trim() === '0ms'
+    })()`)
+
+    await click('settings-default-shuffle')
+    await until(() => js<boolean>(`${q('settings-default-shuffle')}?.getAttribute('aria-checked') === 'true'`))
+    a.settingsDefaultShuffleChecked = true
+
+    // Stub voices + utterance to verify TTS voice selector, Test voice button, and Flashcards TTS forwarding
+    await js(`(() => {
+      window.__smokeSettingsSpoken = []
+      const synth = window.speechSynthesis
+      if (synth) {
+        window.__smokeOrigGetVoices13 = synth.getVoices.bind(synth)
+        window.__smokeOrigSpeak13 = synth.speak.bind(synth)
+        window.__smokeOrigUtterance13 = window.SpeechSynthesisUtterance
+        const mockVoices = [
+          { voiceURI: 'smoke-en-voice', name: 'Smoke English Voice', lang: 'en-US', localService: true, default: true },
+          { voiceURI: 'smoke-ru-voice', name: 'Smoke Russian Voice', lang: 'ru-RU', localService: true, default: false }
+        ]
+        synth.getVoices = () => mockVoices
+        window.SpeechSynthesisUtterance = function(text) {
+          this.text = text
+          this.lang = ''
+          this.voice = null
+          this.onend = null
+          this.onerror = null
+        }
+        synth.speak = (u) => {
+          window.__smokeSettingsSpoken.push({ text: u.text, lang: u.lang, voiceURI: u.voice?.voiceURI ?? null })
+          setTimeout(() => { u.onend && u.onend(new Event('end')) }, 20)
+        }
+        if (typeof synth.dispatchEvent === 'function') {
+          synth.dispatchEvent(new Event('voiceschanged'))
+        }
+      }
+    })()`)
+    await until(() =>
+      js<boolean>(`[...(${q('settings-tts-voice')}?.options ?? [])].some(o => o.value === 'smoke-ru-voice')`)
+    )
+    await setSelect(q('settings-tts-voice'), 'smoke-ru-voice')
+    await until(async () => {
+      const rows = db.prepare('SELECT key, value FROM settings ORDER BY key ASC').all() as { key: string; value: string }[]
+      return rows.some((r) => r.key === 'ttsVoiceUri' && r.value === 'smoke-ru-voice')
+    })
+    await click('btn-settings-tts-test')
+    await until(() => js<boolean>(`(window.__smokeSettingsSpoken?.length ?? 0) >= 1`))
+    a.settingsTtsTestVoiceUri = await js<string | null>(`window.__smokeSettingsSpoken?.[0]?.voiceURI ?? null`)
+
+    // Verify all 5 settings rows directly in SQLite
+    const dbSettingsRows = db
+      .prepare('SELECT key, value FROM settings ORDER BY key ASC')
+      .all() as { key: string; value: string }[]
+    a.settingsDbMap = Object.fromEntries(dbSettingsRows.map((r) => [r.key, r.value]))
+
+    // Verify defaultShuffle and preferred TTS voice apply in FlashcardsPage
+    await click('btn-settings-back')
+    await waitFor('home')
+    await homeLoaded()
+    await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.includes(${JSON.stringify(SET_TITLE)})).click()`)
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-study')
+    await waitFor('flashcards')
+    await flashcardsLoaded()
+    a.settingsFlashcardsDefaultShuffle = await js<boolean>(`${q('btn-shuffle')}?.getAttribute('aria-pressed') === 'true'`)
+    await js(`window.__smokeSettingsSpoken = []`)
+    await click('btn-speak')
+    await until(() => js<boolean>(`(window.__smokeSettingsSpoken?.length ?? 0) >= 1`))
+    a.settingsFlashcardsTtsVoiceUri = await js<string | null>(`window.__smokeSettingsSpoken?.[0]?.voiceURI ?? null`)
+    await js(`(() => {
+      const synth = window.speechSynthesis
+      if (synth) {
+        if (window.__smokeOrigGetVoices13) { synth.getVoices = window.__smokeOrigGetVoices13; delete window.__smokeOrigGetVoices13 }
+        if (window.__smokeOrigSpeak13) { synth.speak = window.__smokeOrigSpeak13; delete window.__smokeOrigSpeak13 }
+      }
+      if (window.__smokeOrigUtterance13) { window.SpeechSynthesisUtterance = window.__smokeOrigUtterance13; delete window.__smokeOrigUtterance13 }
+    })()`)
+    await click('btn-study-back')
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-back')
+    await homeLoaded()
+
+    // Re-capture smoke-backup.zip so Launch 3 clean restore also includes all 5 Stage 13 settings
+    await click('btn-backup')
+    await waitFor('dialog')
+    await click('btn-backup-create')
+    await until(async () => ((await text('backup-success')) ?? '').includes('smoke-backup.zip'))
+    await click('btn-backup-close')
+    await gone('dialog')
+
     return a
   }
 
-  async function scenarioB(S: (typeof STRINGS)['en'], lang: 'en' | 'ru') {
+  async function scenarioB(_S: (typeof STRINGS)['en'], _lang: 'en' | 'ru') {
     const b: Record<string, unknown> = {}
+    // Launch 1 persisted Russian language, Dark theme, reducedMotion, defaultShuffle, and ttsVoiceUri.
+    const activeLang: 'en' | 'ru' = 'ru'
+    const S = STRINGS[activeLang]
     await homeLoaded()
     await until(async () => (await count('deck')) === 4)
+
+    // Stage 13 persistence: verify persisted dark theme, Russian language, reducedMotion, defaultShuffle, and ttsVoiceUri immediately on startup
+    b.persistedThemeDark = await js<boolean>(`(() => {
+      const paperVar = getComputedStyle(document.documentElement).getPropertyValue('--color-paper').trim().toLowerCase()
+      return document.documentElement.dataset.theme === 'dark' && paperVar === '#241c16'
+    })()`)
+    b.persistedLangRu =
+      (await js<string>(`document.documentElement.lang`)) === 'ru' &&
+      (await text('home-heading')) === 'Мои наборы'
+    b.persistedReducedMotion = await js<boolean>(`(() => {
+      const dur = getComputedStyle(document.documentElement).getPropertyValue('--dur-flip').trim()
+      return document.documentElement.dataset.reducedMotion === 'true' && dur === '0ms'
+    })()`)
+    await click('btn-settings')
+    await waitFor('settings')
+    await settingsLoaded()
+    b.persistedSettingsControls = await js<{
+      darkPressed: boolean
+      ruPressed: boolean
+      shuffleChecked: boolean
+      motionChecked: boolean
+      ttsVoice: string
+    }>(`({
+      darkPressed: ${q('settings-theme-dark')}?.getAttribute('aria-pressed') === 'true',
+      ruPressed: ${q('settings-lang-ru')}?.getAttribute('aria-pressed') === 'true',
+      shuffleChecked: ${q('settings-default-shuffle')}?.getAttribute('aria-checked') === 'true',
+      motionChecked: ${q('settings-reduced-motion')}?.getAttribute('aria-checked') === 'true',
+      ttsVoice: ${q('settings-tts-voice')}?.value ?? ''
+    })`)
+    await click('btn-settings-back')
+    await waitFor('home')
+    await homeLoaded()
+
     b.persistedDueCount = Number((await js<string | null>(`${q('home-due-count')}?.getAttribute('data-count') ?? null`)) ?? '-1')
 
     // Stage 12 persistence: confirm Stats retains review count and mastery % after restart
@@ -1462,7 +1728,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('btn-delete-folder')
     b.folderConfirmOpened = await waitFor('dialog')
     b.folderConfirmBody = await text('confirm-body')
-    b.expectedFolderConfirmBody = S.confirmDeleteFolderBody.replace('{name}', FOLDER_RENAMED).replace('{count}', setCountLabel(2, lang))
+    b.expectedFolderConfirmBody = S.confirmDeleteFolderBody.replace('{name}', FOLDER_RENAMED).replace('{count}', setCountLabel(2, activeLang))
     await click('confirm-cancel')
     b.folderCancelClosed = await gone('dialog')
     b.folderStillThere = (await folders()).data.length === 1 && (await text('home-heading')) === FOLDER_RENAMED
@@ -1488,9 +1754,9 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await homeLoaded()
     await until(async () => (await count('deck')) === 1)
     b.tile = await tile()
-    b.expectedTile = { title: SET_TITLE, count: cardCountLabel(4, lang), tiles: 1 }
+    b.expectedTile = { title: SET_TITLE, count: cardCountLabel(4, activeLang), tiles: 1 }
     await js('document.activeElement?.blur()')
-    b.homeTabs = await tabs(16)
+    b.homeTabs = await tabs(18)
     await click('deck')
     b.editorOpened = (await waitFor('editor')) && (await editorLoaded())
     b.terms = await terms()
@@ -1505,9 +1771,14 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     b.persistedImageFileExists =
       typeof persistedImgPath === 'string' && existsSync(join(app.getPath('userData'), 'media', persistedImgPath))
 
-    // Stage 4 & 11 persistence: open Flashcards in launch 2 and verify star and image on card 0 persisted across restart
+    // Stage 4, 11 & 13 persistence: open Flashcards in launch 2, verify defaultShuffle active, then unshuffle to verify star & image on card 0
     await click('btn-study')
     b.studyReopened = (await waitFor('flashcards')) && (await flashcardsLoaded())
+    b.persistedDefaultShufflePressed = await js<boolean>(`${q('btn-shuffle')}?.getAttribute('aria-pressed') === 'true'`)
+    if (b.persistedDefaultShufflePressed) {
+      await click('btn-shuffle')
+      await until(() => js<boolean>(`${q('btn-shuffle')}?.getAttribute('aria-pressed') === 'false'`))
+    }
     b.persistedStarPressed = await js<boolean>(`${q('btn-star')}?.getAttribute('aria-pressed') === 'true'`)
     await click('flashcard')
     await until(async () => (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'back')
@@ -1548,7 +1819,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('btn-delete-set')
     b.confirmOpened = await waitFor('dialog')
     b.confirmBody = await text('confirm-body')
-    b.expectedBody = S.confirmDeleteBody.replace('{title}', SET_TITLE).replace('{count}', cardCountLabel(4, lang))
+    b.expectedBody = S.confirmDeleteBody.replace('{title}', SET_TITLE).replace('{count}', cardCountLabel(4, activeLang))
     b.confirmAttrs = await js(`(() => { const d = ${q('dialog')}; return { role: d.getAttribute('role'), modal: d.getAttribute('aria-modal'), label: document.getElementById(d.getAttribute('aria-labelledby'))?.textContent } })()`)
     await click('confirm-cancel')
     b.cancelClosed = await gone('dialog')
@@ -1609,6 +1880,22 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await gone('dialog')
 
     await until(async () => (await count('deck')) === 4)
+    c.restoredThemeDark = await js<boolean>(`(() => {
+      const paperVar = getComputedStyle(document.documentElement).getPropertyValue('--color-paper').trim().toLowerCase()
+      return document.documentElement.dataset.theme === 'dark' && paperVar === '#241c16'
+    })()`)
+    c.restoredLangRu =
+      (await js<string>(`document.documentElement.lang`)) === 'ru' &&
+      (await text('home-heading')) === 'Мои наборы'
+    c.restoredReducedMotion = await js<boolean>(`(() => {
+      const dur = getComputedStyle(document.documentElement).getPropertyValue('--dur-flip').trim()
+      return document.documentElement.dataset.reducedMotion === 'true' && dur === '0ms'
+    })()`)
+    const r3SettingsRows = getDb()
+      .prepare('SELECT key, value FROM settings ORDER BY key ASC')
+      .all() as { key: string; value: string }[]
+    c.restoredDbSettings = Object.fromEntries(r3SettingsRows.map((r) => [r.key, r.value]))
+
     c.restoredPills = await pillCounts()
     c.restoredTitles = (await tileTitles()).sort()
     const restoredSmoke = (await sets()).data.find((x) => x.title === SET_TITLE)
@@ -1637,6 +1924,11 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await click('btn-study')
     await waitFor('flashcards')
     await flashcardsLoaded()
+    c.restoredDefaultShufflePressed = await js<boolean>(`${q('btn-shuffle')}?.getAttribute('aria-pressed') === 'true'`)
+    if (c.restoredDefaultShufflePressed) {
+      await click('btn-shuffle')
+      await until(() => js<boolean>(`${q('btn-shuffle')}?.getAttribute('aria-pressed') === 'false'`))
+    }
     c.restoredStarPressed = await js<boolean>(`${q('btn-star')}?.getAttribute('aria-pressed') === 'true'`)
     await click('flashcard')
     await until(async () => (await js<string>(`${q('flashcard')}?.dataset.side`)) === 'back')
@@ -2126,6 +2418,29 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     )
     await js('document.activeElement?.blur()')
     await shot(dir, 'stage12-stats.png')
+
+    // Stage 13 screenshots: Settings light, Settings dark, and Home dark
+    await click('btn-stats-back')
+    await waitFor('editor')
+    await editorLoaded()
+    await click('btn-back')
+    await homeLoaded()
+    await click('btn-settings')
+    await waitFor('settings')
+    await settingsLoaded()
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage13-settings-light.png')
+
+    await click('settings-theme-dark')
+    await until(() => js<boolean>(`document.documentElement.dataset.theme === 'dark'`))
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage13-settings-dark.png')
+
+    await click('btn-settings-back')
+    await waitFor('home')
+    await homeLoaded()
+    await js('document.activeElement?.blur()')
+    await shot(dir, 'stage13-home-dark.png')
 
     void S
     return { dir, tiles: 7 }

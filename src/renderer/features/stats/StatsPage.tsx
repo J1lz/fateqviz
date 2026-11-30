@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { CardHistoryRow, CardStateKey, StatsOverview } from '../../../shared/dbTypes'
 import { cardCountLabel } from '../../../shared/plural'
 import { formatShortDayLabel } from '../../../shared/stats'
-import { lang, t } from '../../strings'
+import { useI18n } from '../../i18n'
+import type { Strings } from '../../strings'
 import { callApi, mapError } from '../sets/draft'
 import { ErrorNote } from '../sets/Modal'
 import '../sets/sets.css'
@@ -13,7 +14,7 @@ const STAR_PATH = 'M12 1.5l3 6.9 7.4.7-5.6 4.9 1.7 7.3L12 17.5l-6.5 3.8 1.7-7.3-
 
 const STATE_ORDER: readonly CardStateKey[] = ['new', 'learning', 'review', 'relearning']
 
-function stateLabel(state: CardStateKey): string {
+function stateLabel(state: CardStateKey, t: Strings): string {
   switch (state) {
     case 'new':
       return t.statsStateNew
@@ -35,6 +36,7 @@ export function StatsPage({
   returnTo: 'home' | 'editor'
   onBack: () => void
 }) {
+  const { lang, t } = useI18n()
   const [overview, setOverview] = useState<StatsOverview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [expandedSetId, setExpandedSetId] = useState<number | null>(initialSetId)
@@ -52,7 +54,7 @@ export function StatsPage({
       return
     }
     setCardHistoryBySet((prev) => ({ ...prev, [setId]: r.data }))
-  }, [])
+  }, [t])
 
   useEffect(() => {
     let active = true
@@ -74,7 +76,7 @@ export function StatsPage({
     return () => {
       active = false
     }
-  }, [initialSetId, loadSetHistory])
+  }, [initialSetId, loadSetHistory, t])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -218,7 +220,7 @@ export function StatsPage({
                           </span>
                           <div className="stats-state-tile__body">
                             <span className="stats-state-tile__val">{count}</span>
-                            <span className="stats-state-tile__label">{stateLabel(key)}</span>
+                            <span className="stats-state-tile__label">{stateLabel(key, t)}</span>
                           </div>
                         </div>
                       )
@@ -238,7 +240,7 @@ export function StatsPage({
                           key={key}
                           className={`stats-segbar__seg stats-segbar__seg--${key}`}
                           style={{ flexGrow: count }}
-                          title={`${stateLabel(key)}: ${count}`}
+                          title={`${stateLabel(key, t)}: ${count}`}
                         />
                       )
                     })}
@@ -410,7 +412,7 @@ export function StatsPage({
                                     <span className="stats-card-row__term">{card.term}</span>
                                     <span className={`stats-state-badge stats-state-badge--${card.state}`}>
                                       <StateIcon state={card.state} />
-                                      <span>{stateLabel(card.state)}</span>
+                                      <span>{stateLabel(card.state, t)}</span>
                                     </span>
                                     <span className="stats-card-row__num">{card.reviewCount}</span>
                                     <span className="stats-card-row__num">

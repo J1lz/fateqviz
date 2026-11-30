@@ -42,7 +42,9 @@ const H: Record<string, Handler> = {
       v.vOptionalTimestamp(at),
       v.vTzOffsetMinutes(tzOffsetMinutes)
     ),
-  getSetCardHistory: (db, [sid]) => repo.getSetCardHistory(db, v.vId(sid, 'setId'))
+  getSetCardHistory: (db, [sid]) => repo.getSetCardHistory(db, v.vId(sid, 'setId')),
+  getSettings: (db) => repo.getSettings(db),
+  updateSettings: (db, [patch]) => repo.updateSettings(db, v.vSettingsPatch(patch))
 }
 export const DB_METHODS = Object.keys(H)
 

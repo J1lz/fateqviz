@@ -10,7 +10,7 @@ import {
   MISMATCH_PENALTY_MS,
   type MatchTile
 } from '../../../shared/match'
-import { lang, t } from '../../strings'
+import { useI18n } from '../../i18n'
 import { callApi, mapError } from '../sets/draft'
 import { ErrorNote } from '../sets/Modal'
 import '../sets/sets.css'
@@ -31,6 +31,7 @@ function gridColumnsFor(tileCount: number): number {
 }
 
 export function MatchPage({ setId, onBack }: { setId: number; onBack: () => void }) {
+  const { lang, t } = useI18n()
   const [phase, setPhase] = useState<Phase>('loading')
   const [setTitle, setSetTitle] = useState('')
   const [cards, setCards] = useState<Card[]>([])
@@ -131,7 +132,7 @@ export function MatchPage({ setId, onBack }: { setId: number; onBack: () => void
       mountedRef.current = false
       clearFeedbackTimers()
     }
-  }, [setId, startRound, clearFeedbackTimers])
+  }, [setId, startRound, clearFeedbackTimers, t])
 
   useEffect(() => {
     if (phase !== 'active') return
@@ -175,7 +176,7 @@ export function MatchPage({ setId, onBack }: { setId: number; onBack: () => void
       }
       setPhase('finish')
     },
-    [setId]
+    [setId, t]
   )
 
   const handleTileClick = (tile: MatchTile) => {

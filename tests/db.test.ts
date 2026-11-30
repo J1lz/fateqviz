@@ -214,8 +214,8 @@ describe('IPC validators (callDb)', () => {
     return (r as { error: string }).error
   }
 
-  it('exposes exactly the 25 named methods', () => {
-    expect(DB_METHODS).toHaveLength(25)
+  it('exposes exactly the 27 named methods', () => {
+    expect(DB_METHODS).toHaveLength(27)
     expect(err('constructor')).toBe('Unknown method')
     expect(err('__proto__')).toBe('Unknown method')
     expect(err('prepare', 'DROP TABLE sets')).toBe('Unknown method')
@@ -704,5 +704,116 @@ describe('stats and study logging', () => {
     expect(call('getSetCardHistory', 99999)).toEqual({ ok: false, error: 'Set not found' })
     const histRes = call('getSetCardHistory', s.id)
     expect(histRes.ok).toBe(true)
+  })
+})
+
+describe('settings persistence and validation', () => {
+  beforeEach(() => open())
+
+  it('reads empty settings, merges partial updates, persists across reopen, and survives backup/restore', () => {
+    expect(repo.getSettings(db)).toEqual({})
+
+    const afterTheme = repo.updateSettings(db, { theme: 'dark' })
+    expect(afterTheme).toEqual({ theme: 'dark' })
+
+    const afterMore = repo.updateSettings(db, {
+      language: 'ru',
+      defaultShuffle: true,
+      reducedMotion: true,
+      ttsVoiceUri: '  voice://ru-local  '
+    })
+    expect(afterMore).toEqual({
+      defaultShuffle: '1',
+      language: 'ru',
+      reducedMotion: '1',
+      theme: 'dark',
+      ttsVoiceUri: 'voice://ru-local'
+    })
+    expect(Object.keys(afterMore)).toEqual(['defaultShuffle', 'language', 'reducedMotion', 'theme', 'ttsVoiceUri'])
+
+    // Overwrite a single key without disturbing others
+    const afterToggle = repo.updateSettings(db, { defaultShuffle: false, ttsVoiceUri: '' })
+    expect(afterToggle).toEqual({
+      defaultShuffle: '0',
+      language: 'ru',
+      reducedMotion: '1',
+      theme: 'dark',
+      ttsVoiceUri: ''
+    })
+
+    // Reopen persistence
+    db.close()
+    open()
+    expect(repo.getSettings(db)).toEqual(afterToggle)
+
+    // Backup zip round-trip preserves settings
+    const zip = createBackupZip(db, dir)
+    const inspected = inspectBackupZip(zip)
+    expect(inspected.backup.data.settings).toEqual([
+      { key: 'defaultShuffle', value: '0' },
+      { key: 'language', value: 'ru' },
+      { key: 'reducedMotion', value: '1' },
+      { key: 'theme', value: 'dark' },
+      { key: 'ttsVoiceUri', value: '' }
+    ])
+
+    const dir2 = mkdtempSync(join(tmpdir(), 'fateqviz-settings-restore-'))
+    const db2 = openDb(dir2)
+    try {
+      restoreBackupZip(db2, dir2, zip)
+      expect(repo.getSettings(db2)).toEqual(afterToggle)
+    } finally {
+      db2.close()
+      rmSync(dir2, { recursive: true, force: true })
+    }
+  })
+
+  it('validates settings IPC arguments and rejects unknown keys or invalid values atomically', () => {
+    expect(call('getSettings')).toEqual({ ok: true, data: {} })
+
+    for (const bad of [
+      null,
+      undefined,
+      'dark',
+      123,
+      [],
+      {},
+      { unknownKey: '1' },
+      { theme: 'dark', extra: true },
+      { theme: 'sepia' },
+      { theme: 1 },
+      { language: 'de' },
+      { language: null },
+      { defaultShuffle: '1' },
+      { defaultShuffle: 1 },
+      { reducedMotion: '0' },
+      { reducedMotion: null },
+      { ttsVoiceUri: 42 },
+      { ttsVoiceUri: 'a'.repeat(301) }
+    ]) {
+      const r = call('updateSettings', bad)
+      expect(r.ok, JSON.stringify(bad)).toBe(false)
+    }
+    // Rejected calls must not have written anything
+    expect(repo.getSettings(db)).toEqual({})
+
+    const ok = call('updateSettings', {
+      theme: 'dark',
+      language: 'en',
+      defaultShuffle: true,
+      reducedMotion: false,
+      ttsVoiceUri: '  voice-1  '
+    })
+    expect(ok).toEqual({
+      ok: true,
+      data: {
+        defaultShuffle: '1',
+        language: 'en',
+        reducedMotion: '0',
+        theme: 'dark',
+        ttsVoiceUri: 'voice-1'
+      }
+    })
+    expect(call('getSettings')).toEqual(ok)
   })
 })

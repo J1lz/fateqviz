@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import logoUrl from '../../../assets/logo.svg'
-import { t } from '../strings'
+import { useI18n } from '../i18n'
 import './TitleBar.css'
 
 const Star = () => (
@@ -10,6 +10,7 @@ const Star = () => (
 )
 
 export function TitleBar() {
+  const { t } = useI18n()
   const [maxed, setMaxed] = useState(false)
   // Preload API may be missing (preload failed): keep the bar, disable the buttons.
   const real = window.fateqviz as Window['fateqviz'] | undefined

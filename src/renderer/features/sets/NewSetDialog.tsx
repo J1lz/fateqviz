@@ -1,9 +1,10 @@
 import { useState, type FormEvent } from 'react'
-import { t } from '../../strings'
+import { useI18n } from '../../i18n'
 import { callApi, checkTitle, mapError } from './draft'
 import { ErrorNote, Modal } from './Modal'
 
 export function NewSetDialog({ folderId = null, onCreated, onCancel }: { folderId?: number | null; onCreated: (id: number) => void; onCancel: () => void }) {
+  const { t } = useI18n()
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
   const [error, setError] = useState<string | null>(null)

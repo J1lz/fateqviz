@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { Card, Folder, Result, SetWithCount } from '../../../shared/dbTypes'
 import { cardCountLabel } from '../../../shared/plural'
-import { lang, t } from '../../strings'
+import { useI18n } from '../../i18n'
 import { CardRow } from './CardRow'
 import { ConfirmDialog } from './ConfirmDialog'
 import { callApi, checkTitle, mapError } from './draft'
@@ -30,6 +30,7 @@ export function SetEditor({
   onStats: () => void
   onBack: (folderId?: number | null) => void
 }) {
+  const { lang, t } = useI18n()
   const [set, setSet] = useState<SetWithCount | null>(null)
   const [folders, setFolders] = useState<Folder[]>([])
   const [cards, setCards] = useState<Card[]>([])
@@ -58,7 +59,7 @@ export function SetEditor({
     })
     queue.current = run
     return run
-  }, [])
+  }, [t])
 
   useEffect(() => {
     void (async () => {
@@ -80,7 +81,7 @@ export function SetEditor({
       setFolders(f.data)
       setSetDueCount(d.data.bySet[setId] ?? 0)
     })()
-  }, [setId])
+  }, [setId, t])
 
   const setCount = (n: number) => setSet((s) => (s ? { ...s, card_count: n } : s))
 

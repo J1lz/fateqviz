@@ -12,11 +12,13 @@ import type {
   ReviewCardResult,
   SetStatsRow,
   SetWithCount,
+  SettingsPatch,
   SrsRating,
   StatsOverview,
   StudyAnswerEntry
 } from '../../shared/dbTypes'
 import { isNewBestTime } from '../../shared/match'
+import { serializeSettingsPatch } from '../../shared/settings'
 import { scheduleCard } from '../../shared/srs'
 import {
   buildHistoryBuckets,
@@ -545,4 +547,23 @@ export function getSetCardHistory(db: Db, setId: number): CardHistoryRow[] {
       accuracyPercent: computeAccuracyPercent(r.correct_count, r.review_count)
     }
   })
+}
+
+// ---- settings
+export function getSettings(db: Db): Record<string, string> {
+  const rows = db.prepare('SELECT key, value FROM settings ORDER BY key ASC').all() as { key: string; value: string }[]
+  return Object.fromEntries(rows.map((r) => [r.key, r.value]))
+}
+
+export function updateSettings(db: Db, patch: SettingsPatch): Record<string, string> {
+  const entries = Object.entries(serializeSettingsPatch(patch))
+  return db.transaction(() => {
+    const upsert = db.prepare(
+      'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value'
+    )
+    for (const [key, value] of entries) {
+      upsert.run(key, value)
+    }
+    return getSettings(db)
+  })()
 }

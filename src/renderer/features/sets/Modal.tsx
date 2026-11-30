@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
-import { t } from '../../strings'
+import { useI18n } from '../../i18n'
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [href], [tabindex]:not([tabindex="-1"])'
 
@@ -54,6 +54,7 @@ export function Modal({ title, onCancel, children }: { title: string; onCancel: 
 }
 
 export function ErrorNote({ text, testid = 'error-note' }: { text: string; testid?: string }) {
+  const { t } = useI18n()
   return (
     <p className="note note--error" role="alert" data-testid={testid}>
       <svg viewBox="0 0 20 20" aria-label={t.errorIcon} role="img">

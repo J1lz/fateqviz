@@ -11,7 +11,7 @@ import {
   type LearnState
 } from '../../../shared/learn'
 import { FeedbackBadge } from '../../components/FeedbackBadge'
-import { t } from '../../strings'
+import { useI18n } from '../../i18n'
 import { callApi, mapError } from '../sets/draft'
 import { ErrorNote } from '../sets/Modal'
 import '../sets/sets.css'
@@ -21,6 +21,7 @@ import './learn.css'
 const STAR_PATH = 'M12 1.5l3 6.9 7.4.7-5.6 4.9 1.7 7.3L12 17.5l-6.5 3.8 1.7-7.3-5.6-4.9 7.4-.7z'
 
 export function LearnPage({ setId, onBack }: { setId: number; onBack: () => void }) {
+  const { t } = useI18n()
   const [set, setSet] = useState<SetWithCount | null>(null)
   const [cards, setCards] = useState<Card[]>([])
   const [state, setState] = useState<LearnState | null>(null)
@@ -46,7 +47,7 @@ export function LearnPage({ setId, onBack }: { setId: number; onBack: () => void
       setTyped('')
       setError(null)
     })()
-  }, [setId])
+  }, [setId, t])
 
   const loaded = set !== null && state !== null
   const question = state ? currentQuestion(state) : null

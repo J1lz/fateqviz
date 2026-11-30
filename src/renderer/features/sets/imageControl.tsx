@@ -1,5 +1,5 @@
 import { cardImageUrl } from '../../../shared/media'
-import { t } from '../../strings'
+import { useI18n } from '../../i18n'
 
 interface Props {
   imagePath: string | null
@@ -39,6 +39,7 @@ function RemoveIcon() {
 }
 
 export function CardImageControl({ imagePath, n, busy = false, onPick, onRemove }: Props) {
+  const { t } = useI18n()
   const url = cardImageUrl(imagePath)
 
   if (!url) {

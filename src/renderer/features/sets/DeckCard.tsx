@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react'
 import type { SetWithCount } from '../../../shared/dbTypes'
 import { cardCountLabel } from '../../../shared/plural'
-import { lang } from '../../strings'
+import { useI18n } from '../../i18n'
 
 const STAGGER_CAP = 8
 
@@ -9,6 +9,7 @@ const STAGGER_CAP = 8
 // Texture lives only in the two decorative zones (thin top band, lower halftone zone).
 // Text sits only on flat paper: the title area and the count pill.
 export function DeckCard({ set, index, onOpen }: { set: SetWithCount; index: number; onOpen: () => void }) {
+  const { lang } = useI18n()
   const stagger = index < STAGGER_CAP
   const style = stagger ? ({ '--stagger-i': index } as CSSProperties) : undefined
   return (

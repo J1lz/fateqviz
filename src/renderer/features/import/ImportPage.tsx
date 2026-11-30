@@ -11,7 +11,8 @@ import {
   type SeparatorKind
 } from '../../../shared/parseCards'
 import { cardCountLabel } from '../../../shared/plural'
-import { lang, t } from '../../strings'
+import { useI18n } from '../../i18n'
+import type { Strings } from '../../strings'
 import { callApi, checkTitle, mapError } from '../sets/draft'
 import { ErrorNote } from '../sets/Modal'
 import '../sets/sets.css'
@@ -28,7 +29,7 @@ const SEP_OPTIONS: readonly { kind: SeparatorKind; testid: string }[] = [
   { kind: 'custom', testid: 'import-sep-custom' }
 ]
 
-function sepLabel(kind: SeparatorKind): string {
+function sepLabel(kind: SeparatorKind, t: Strings): string {
   switch (kind) {
     case 'tab':
       return t.importSepTab
@@ -41,7 +42,7 @@ function sepLabel(kind: SeparatorKind): string {
   }
 }
 
-function badReasonLabel(reason: BadLineReason): string {
+function badReasonLabel(reason: BadLineReason, t: Strings): string {
   switch (reason) {
     case 'missing_separator':
       return t.importReasonMissingSep
@@ -67,6 +68,7 @@ export function ImportPage({
   onBack: () => void
   onImported: (id: number) => void
 }) {
+  const { lang, t } = useI18n()
   const [folders, setFolders] = useState<Folder[] | null>(null)
   const [title, setTitle] = useState('')
   const [description, setDescription] = useState('')
@@ -119,7 +121,7 @@ export function ImportPage({
         setFolderId(null)
       }
     })()
-  }, [initialFolderId])
+  }, [initialFolderId, t])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -220,7 +222,7 @@ export function ImportPage({
         setFileError(t.importErrFileRead)
       }
     },
-    [applyAutoTitle, applyAutoDesc]
+    [applyAutoTitle, applyAutoDesc, t]
   )
 
   const handleSubmit = useCallback(async () => {
@@ -267,7 +269,7 @@ export function ImportPage({
     } else {
       setSubmitError(mapError(res.error, t))
     }
-  }, [busy, isJsonInvalid, isJsonValid, parsed.invalidSeparator, title, description, folderId, cardsToImport, onImported])
+  }, [busy, isJsonInvalid, isJsonValid, parsed.invalidSeparator, title, description, folderId, cardsToImport, onImported, t])
 
   return (
     <div className="stage study-stage import-stage page-enter" data-testid="import" data-loaded={loaded}>
@@ -393,7 +395,7 @@ export function ImportPage({
                             setSeparator(opt.kind)
                           }}
                         >
-                          {sepLabel(opt.kind)}
+                          {sepLabel(opt.kind, t)}
                         </button>
                       )
                     })}
@@ -504,7 +506,7 @@ export function ImportPage({
                               <span className="import-bad-item__line">
                                 {t.importLineNum.replace('{line}', String(b.line))}
                               </span>
-                              <span className="import-bad-item__reason">{badReasonLabel(b.reason)}</span>
+                              <span className="import-bad-item__reason">{badReasonLabel(b.reason, t)}</span>
                             </div>
                             <div className="import-bad-item__raw">{b.raw}</div>
                           </div>

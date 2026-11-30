@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
-import type { BackupSummary } from '../../../shared/dbTypes'
-import { cardCountLabel, folderCountLabel, mediaCountLabel, setCountLabel } from '../../../shared/plural'
-import { lang, t } from '../../strings'
+import type { BackupRestoreSummary, BackupSummary } from '../../../shared/dbTypes'
+import { cardCountLabel, folderCountLabel, mediaCountLabel, setCountLabel, type Lang } from '../../../shared/plural'
+import { useI18n } from '../../i18n'
+import type { Strings } from '../../strings'
 import { ConfirmDialog } from '../sets/ConfirmDialog'
 import { callApi } from '../sets/draft'
 import { ErrorNote, Modal } from '../sets/Modal'
@@ -14,7 +15,14 @@ interface PendingBackup {
   summary: BackupSummary
 }
 
-function formatSummaryCounts(counts: { folders: number; sets: number; cards: number; mediaFiles: number }): string {
+type SuccessInfo =
+  | { kind: 'created'; fileName: string; counts: BackupRestoreSummary }
+  | { kind: 'restored'; counts: BackupRestoreSummary }
+
+function formatSummaryCounts(
+  counts: { folders: number; sets: number; cards: number; mediaFiles: number },
+  lang: Lang
+): string {
   return [
     folderCountLabel(counts.folders, lang),
     setCountLabel(counts.sets, lang),
@@ -29,7 +37,7 @@ function formatExportedDate(iso: string): string {
   return d.toISOString().slice(0, 16).replace('T', ' ') + ' UTC'
 }
 
-function mapBackupError(raw: string): string {
+function mapBackupError(raw: string, t: Strings): string {
   if (/newer than this app supports/i.test(raw)) return t.backupErrNewerSchema
   if (/too large/i.test(raw)) return t.backupErrTooLarge
   if (
@@ -49,8 +57,9 @@ export function BackupDialog({
   onClose: () => void
   onRestored: () => Promise<void>
 }) {
+  const { lang, t } = useI18n()
   const [busy, setBusy] = useState(false)
-  const [success, setSuccess] = useState<string | null>(null)
+  const [success, setSuccess] = useState<SuccessInfo | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [pending, setPending] = useState<PendingBackup | null>(null)
 
@@ -77,22 +86,21 @@ export function BackupDialog({
 
     if (!res.ok) {
       setSuccess(null)
-      setError(mapBackupError(res.error))
+      setError(mapBackupError(res.error, t))
       return
     }
     if (res.data.canceled) return
 
-    const summary = formatSummaryCounts({
-      folders: res.data.folders ?? 0,
-      sets: res.data.sets ?? 0,
-      cards: res.data.cards ?? 0,
-      mediaFiles: res.data.mediaFiles ?? 0
+    setSuccess({
+      kind: 'created',
+      fileName: res.data.fileName ?? '',
+      counts: {
+        folders: res.data.folders ?? 0,
+        sets: res.data.sets ?? 0,
+        cards: res.data.cards ?? 0,
+        mediaFiles: res.data.mediaFiles ?? 0
+      }
     })
-    setSuccess(
-      t.backupCreateSuccess
-        .replace('{file}', res.data.fileName ?? '')
-        .replace('{summary}', summary)
-    )
   }
 
   const handlePickRestore = async () => {
@@ -104,7 +112,7 @@ export function BackupDialog({
 
     if (!res.ok) {
       setSuccess(null)
-      setError(mapBackupError(res.error))
+      setError(mapBackupError(res.error, t))
       return
     }
     if (res.data.canceled || !res.data.token || !res.data.summary) return
@@ -135,20 +143,20 @@ export function BackupDialog({
     if (!res.ok) {
       setBusy(false)
       setSuccess(null)
-      setError(mapBackupError(res.error))
+      setError(mapBackupError(res.error, t))
       return
     }
 
     await onRestored()
     setBusy(false)
-    setSuccess(t.backupRestoreSuccess.replace('{summary}', formatSummaryCounts(res.data)))
+    setSuccess({ kind: 'restored', counts: res.data })
   }
 
   if (pending) {
     const body = t.backupConfirmBody
       .replace('{file}', pending.fileName)
       .replace('{date}', formatExportedDate(pending.summary.exportedAt))
-      .replace('{summary}', formatSummaryCounts(pending.summary))
+      .replace('{summary}', formatSummaryCounts(pending.summary, lang))
     return (
       <ConfirmDialog
         title={t.backupConfirmTitle}
@@ -160,6 +168,15 @@ export function BackupDialog({
       />
     )
   }
+
+  const successText =
+    success === null
+      ? null
+      : success.kind === 'created'
+        ? t.backupCreateSuccess
+            .replace('{file}', success.fileName)
+            .replace('{summary}', formatSummaryCounts(success.counts, lang))
+        : t.backupRestoreSuccess.replace('{summary}', formatSummaryCounts(success.counts, lang))
 
   return (
     <Modal title={t.backupDialogTitle} onCancel={onClose}>
@@ -193,12 +210,12 @@ export function BackupDialog({
         </div>
       </div>
 
-      {success && (
+      {successText && (
         <p className="note note--success" role="status" data-testid="backup-success">
           <svg viewBox="0 0 20 20" aria-label={t.successIcon} role="img">
             <path d="M4 10.5l4 4 8-8.5" />
           </svg>
-          <span>{success}</span>
+          <span>{successText}</span>
         </p>
       )}
       {error && <ErrorNote text={error} testid="backup-error" />}
