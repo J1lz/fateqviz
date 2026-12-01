@@ -68,8 +68,10 @@ export function LearnPage({ setId, onBack }: { setId: number; onBack: () => void
       window.fateqviz.db.logStudyAnswers([
         { cardId: head.card.id, mode: 'learn', correct: next.feedback.correct ? 1 : 0 }
       ])
-    )
-  }, [])
+    ).then((res) => {
+      if (!res.ok) setError(mapError(res.error, t))
+    })
+  }, [t])
 
   const onSubmitWritten = useCallback(() => {
     const cur = stateRef.current
@@ -84,8 +86,10 @@ export function LearnPage({ setId, onBack }: { setId: number; onBack: () => void
       window.fateqviz.db.logStudyAnswers([
         { cardId: head.card.id, mode: 'learn', correct: next.feedback.correct ? 1 : 0 }
       ])
-    )
-  }, [typed])
+    ).then((res) => {
+      if (!res.ok) setError(mapError(res.error, t))
+    })
+  }, [typed, t])
 
   const onContinue = useCallback(() => {
     setTyped('')
@@ -173,6 +177,16 @@ export function LearnPage({ setId, onBack }: { setId: number; onBack: () => void
         </div>
 
         {error && <ErrorNote text={error} />}
+
+        {!loaded && error && (
+          <div className="empty" data-testid="learn-load-error">
+            <p className="empty__title">{t.loadErrorTitle}</p>
+            <p>{t.loadErrorHint}</p>
+            <button type="button" className="btn btn--primary" onClick={onBack}>
+              ← {t.studyBack}
+            </button>
+          </div>
+        )}
 
         {loaded && progress && progress.totalCards === 0 && (
           <div className="empty" data-testid="learn-empty">

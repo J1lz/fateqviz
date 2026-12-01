@@ -220,6 +220,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     const a: Record<string, unknown> = {}
     await homeLoaded()
     a.emptyShown = await exists('empty')
+    a.emptyImportBtnVisible = await exists('btn-empty-import')
     await js('document.activeElement?.blur()')
     a.homeTabs = await tabs(16)
 
@@ -253,6 +254,7 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.matchDisabledEmpty = await js<boolean>(`${q('btn-match')}.disabled`)
     a.statsEnabledEmpty = await js<boolean>(`!${q('btn-set-stats')}.disabled`)
     a.exportDisabledEmpty = await js<boolean>(`${q('btn-export-set')}.disabled`)
+    a.editorEmptyShown = await exists('editor-empty')
 
     // 5 cards; Enter in the definition field adds
     for (let i = 0; i < TERMS.length; i++) {
@@ -1737,6 +1739,146 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await homeLoaded()
     await until(async () => (await count('deck')) === 5)
 
+    // Stage 15 part 1: empty Unsorted hint when all sets live in folders (restore exact DB state afterwards)
+    const preAuditSets = (await sets()).data
+    const preAuditFolders = (await folders()).data
+    const unsortedIds = preAuditSets.filter((x) => x.folder_id === null).map((x) => x.id)
+    const stage15FolderId = preAuditFolders[0]?.id ?? null
+    if (stage15FolderId !== null && unsortedIds.length > 0) {
+      for (const sid of unsortedIds) {
+        await js(`window.fateqviz.db.moveSet(${sid}, ${stage15FolderId})`)
+      }
+      await reloaded()
+      await homeLoaded()
+      await click('pill-unsorted')
+      await waitFor('empty')
+      const emptyTitle = await text('empty-title')
+      const emptyHint = await text('empty-hint')
+      const emptyImportShown = await exists('btn-empty-import')
+      a.emptyUnsortedHintOk =
+        emptyTitle === STRINGS.ru.emptyUnsorted &&
+        emptyHint === STRINGS.ru.emptyUnsortedHint &&
+        emptyHint !== STRINGS.ru.noSetsHint &&
+        !emptyImportShown
+      for (const sid of unsortedIds) {
+        await js(`window.fateqviz.db.moveSet(${sid}, null)`)
+      }
+      await reloaded()
+      await homeLoaded()
+      await click('pill-all')
+      await until(async () => (await count('deck')) === 5)
+    }
+
+    // Stage 15 part 2: cross-cutting accessibility, button type/name, Tab focus, and 800x560 overflow audit across all 10 views
+    const auditView = async (view: string) => {
+      await wait(40)
+      const buttonsOk = await js<boolean>(`(() => {
+        const btns = [...document.querySelectorAll('button')]
+        for (const b of btns) {
+          if (b.disabled) continue
+          const style = getComputedStyle(b)
+          if (style.display === 'none' || style.visibility === 'hidden') continue
+          const rect = b.getBoundingClientRect()
+          if (rect.width === 0 || rect.height === 0) continue
+          const t = b.getAttribute('type')
+          if (t !== 'button' && t !== 'submit') return false
+          const txt = (b.textContent || '').trim()
+          const aria = (b.getAttribute('aria-label') || '').trim()
+          const lbyId = b.getAttribute('aria-labelledby')
+          const lby = lbyId ? (document.getElementById(lbyId)?.textContent || '').trim() : ''
+          if (!txt && !aria && !lby) return false
+        }
+        return true
+      })()`)
+      await js('document.activeElement?.blur()')
+      const seen = await tabs(5)
+      const tabAdvanced = new Set(seen.filter((x) => x && x !== 'BODY')).size >= 2
+      win.setSize(800, 560)
+      await wait(90)
+      const noHorizOverflow = await js<boolean>('document.documentElement.scrollWidth <= window.innerWidth')
+      win.setSize(1000, 700)
+      await wait(90)
+      return { view, buttonsOk, tabAdvanced, noHorizOverflow }
+    }
+
+    const stage15Audit: { view: string; buttonsOk: boolean; tabAdvanced: boolean; noHorizOverflow: boolean }[] = []
+    stage15Audit.push(await auditView('home'))
+
+    await click('btn-review-due')
+    await waitFor('review')
+    await reviewLoaded()
+    stage15Audit.push(await auditView('review'))
+    await click('btn-review-back')
+    await waitFor('home')
+    await homeLoaded()
+
+    await click('btn-import')
+    await waitFor('import')
+    await importLoaded()
+    stage15Audit.push(await auditView('import'))
+    await click('btn-import-back')
+    await waitFor('home')
+    await homeLoaded()
+
+    await click('btn-stats')
+    await waitFor('stats')
+    await statsLoaded()
+    stage15Audit.push(await auditView('stats'))
+    await click('btn-stats-back')
+    await waitFor('home')
+    await homeLoaded()
+
+    await click('btn-settings')
+    await waitFor('settings')
+    await settingsLoaded()
+    stage15Audit.push(await auditView('settings'))
+    await click('btn-settings-back')
+    await waitFor('home')
+    await homeLoaded()
+
+    await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.includes(${JSON.stringify(SET_TITLE)})).click()`)
+    await waitFor('editor')
+    await editorLoaded()
+    stage15Audit.push(await auditView('editor'))
+
+    await click('btn-study')
+    await waitFor('flashcards')
+    await flashcardsLoaded()
+    stage15Audit.push(await auditView('flashcards'))
+    await click('btn-study-back')
+    await waitFor('editor')
+    await editorLoaded()
+
+    await click('btn-learn')
+    await waitFor('learn')
+    await learnLoaded()
+    stage15Audit.push(await auditView('learn'))
+    await click('btn-learn-back')
+    await waitFor('editor')
+    await editorLoaded()
+
+    await click('btn-test')
+    await waitFor('test')
+    await testLoaded()
+    stage15Audit.push(await auditView('test'))
+    await click('btn-test-back')
+    await waitFor('editor')
+    await editorLoaded()
+
+    await click('btn-match')
+    await waitFor('match')
+    await matchLoaded()
+    stage15Audit.push(await auditView('match'))
+    await click('btn-match-back')
+    await waitFor('editor')
+    await editorLoaded()
+
+    await click('btn-back')
+    await waitFor('home')
+    await homeLoaded()
+    await until(async () => (await count('deck')) === 5)
+    a.stage15Audit = stage15Audit
+
     return a
   }
 
@@ -1963,7 +2105,14 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
 
     await homeLoaded()
     c.emptyShown = await exists('empty')
+    c.emptyImportBtnVisible = await exists('btn-empty-import')
     c.initialSets = (await sets()).data.length
+
+    await click('btn-empty-import')
+    c.emptyImportOpensImportPage = (await waitFor('import')) && (await importLoaded())
+    await click('btn-import-back')
+    await waitFor('home')
+    await homeLoaded()
 
     // Open BackupDialog, pick archive, verify ConfirmDialog with counts, Cancel first -> stays empty
     await click('btn-backup')
@@ -2643,8 +2792,20 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
         win.restore()
         r.buttons = { max1, icon1, max2, icon2, min }
 
-        // network: page fetch must be rejected by CSP; a probe through the session must be recorded in blocked
+        // network: zero unexpected blocked requests during entire walkthrough; multi-vector probes must all be blocked
+        r.blockedBeforeProbes = [...blocked]
         r.pageFetchRejected = await js(`fetch('https://example.com').then(() => false, () => true)`)
+        r.pageImageBlocked = await js<boolean>(
+          `new Promise((resolve) => { const img = new Image(); img.onload = () => resolve(false); img.onerror = () => resolve(true); img.src = 'https://example.com/pixel.png'; })`
+        )
+        const winCountBefore = BrowserWindow.getAllWindows().length
+        const urlBefore = wc.getURL()
+        const openResultIsNull = await js<boolean>(`window.open('https://example.com') === null`)
+        await wait(60)
+        r.windowOpenDenied =
+          openResultIsNull &&
+          BrowserWindow.getAllWindows().length === winCountBefore &&
+          wc.getURL() === urlBefore
         await session.defaultSession.fetch('https://example.com/probe').catch(() => undefined)
         r.blocked = blocked
       }

@@ -1,6 +1,6 @@
 {
   "name": "fateqviz",
-  "version": "0.0.1",
+  "version": "0.2.0",
   "description": "Fateqviz: offline flashcard study app",
   "productName": "Fateqviz",
   "private": true,

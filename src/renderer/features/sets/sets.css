@@ -108,6 +108,9 @@
 .empty { padding: 32px; text-align: center; background: var(--color-paper); border: var(--border-frame); border-radius: var(--radius-card); box-shadow: var(--shadow-card); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .empty p { margin: 0; }
 .empty__title { font: 400 24px var(--font-display); }
+.empty__actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 6px; }
+.editor-empty { text-align: center; color: var(--color-ink-soft); }
+.editor-empty__text { margin: 0; font-weight: 700; }
 
 /* Editor */
 .panel { background: var(--color-paper); border: var(--border-frame); border-radius: var(--radius-card); box-shadow: var(--shadow-card); padding: 16px; margin: 0; }

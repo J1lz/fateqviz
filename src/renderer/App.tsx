@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { defaultSettings, parseSettings, type AppSettings, type SettingsPatch } from '../shared/settings'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import { TitleBar } from './components/TitleBar'
 import { ImportPage } from './features/import/ImportPage'
 import { callApi, mapError } from './features/sets/draft'
@@ -54,6 +55,8 @@ export function App() {
       const parsed = parseSettings(res.data, fallbackLang)
       setSettings(parsed)
       setSettingsError(null)
+    } else {
+      setSettingsError(mapError(res.error, STRINGS[settingsRef.current.language]))
     }
     setSettingsLoaded(true)
   }, [fallbackLang])
@@ -92,12 +95,15 @@ export function App() {
     [fallbackLang]
   )
 
+  const viewKey = JSON.stringify(view)
+
   return (
     <I18nProvider lang={settings.language}>
       <div className="app" data-settings-loaded={settingsLoaded}>
         <TitleBar />
         <main className="content">
-          {view.kind === 'home' ? (
+          <ErrorBoundary resetKey={viewKey} onResetHome={() => setView({ kind: 'home' })}>
+            {view.kind === 'home' ? (
             <HomePage
               key="home"
               filter={filter}
@@ -189,6 +195,7 @@ export function App() {
               }}
             />
           )}
+          </ErrorBoundary>
         </main>
       </div>
     </I18nProvider>

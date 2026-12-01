@@ -4,6 +4,7 @@ import { APP_NAME } from '../shared/appName'
 import { MEDIA_PROTOCOL } from '../shared/media'
 import { registerBackupIpc } from './backupIpc'
 import { registerMediaIpc, registerMediaProtocol } from './mediaIpc'
+import { isAllowedRequestUrl } from './security'
 import { runSmoke } from './smoke'
 import { closeDb, openAppDb } from './db/connection'
 import { registerDbIpc } from './db/ipc'
@@ -36,12 +37,6 @@ try {
   process.exit(2)
 }
 
-// Only local files, local card media protocol, and (in dev) the Vite dev server may be loaded. Everything else is cancelled.
-function isAllowed(url: string): boolean {
-  if (/^(file|devtools|data|blob|fateqviz-media):/.test(url)) return true
-  return !!devUrl && new URL(url).host === new URL(devUrl).host
-}
-
 function createWindow(): void {
   const win = new BrowserWindow({
     width: 1000,
@@ -62,6 +57,7 @@ function createWindow(): void {
   })
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
   win.webContents.on('will-navigate', (e) => e.preventDefault())
+  win.webContents.on('will-attach-webview', (e) => e.preventDefault())
 
   // Handlers act on the window that sent the message; only this one window exists for now.
   ipcMain.on('win:minimize', () => win.minimize())
@@ -103,8 +99,10 @@ function devDiagnostics(win: BrowserWindow): void {
 }
 
 app.whenReady().then(() => {
+  session.defaultSession.setPermissionRequestHandler((_wc, _permission, cb) => cb(false))
+  session.defaultSession.setPermissionCheckHandler(() => false)
   session.defaultSession.webRequest.onBeforeRequest((details, cb) => {
-    const ok = isAllowed(details.url)
+    const ok = isAllowedRequestUrl(details.url, devUrl)
     if (!ok) blocked.push(details.url)
     cb({ cancel: !ok })
   })

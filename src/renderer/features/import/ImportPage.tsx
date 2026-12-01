@@ -686,6 +686,7 @@ export function ImportPage({
                                 <span
                                   className="import-row__star"
                                   data-testid="import-preview-star"
+                                  role="img"
                                   aria-label={t.importJsonStarred}
                                   title={t.importJsonStarred}
                                 >

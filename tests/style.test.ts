@@ -1,5 +1,5 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { dirname, resolve } from 'node:path'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { dirname, join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { STRINGS, pickStrings } from '../src/renderer/strings'
 
@@ -87,7 +87,7 @@ describe('strings and locales', () => {
 describe('tokens.css contrast (WCAG, min 4.5)', () => {
   const pairs: [string, string][] = [
     ['ink', 'paper'], ['ink-soft', 'paper'], ['accent', 'paper'], ['success', 'paper'], ['error', 'paper'],
-    ['paper', 'accent'], ['paper', 'error'], ['ink', 'gold'], ['ink', 'bg']
+    ['paper', 'accent'], ['paper', 'success'], ['paper', 'error'], ['ink', 'gold'], ['ink', 'bg']
   ]
   it.each(pairs)('light theme: %s on %s', (fg, bg) => {
     expect(contrastIn(lightBlock, fg, bg)).toBeGreaterThanOrEqual(4.5)
@@ -164,6 +164,19 @@ describe('CSS tokens and Stage 4a motion guards', () => {
     'src/renderer/features/import/import.css',
     'src/renderer/features/import/exportBackup.css'
   ]
+
+  it('covers every CSS file in src/renderer (except tokens.css)', () => {
+    const walkCss = (dir: string): string[] =>
+      readdirSync(dir).flatMap((entry) => {
+        const full = join(dir, entry)
+        return statSync(full).isDirectory() ? walkCss(full) : full.endsWith('.css') ? [full] : []
+      })
+    const actual = walkCss(resolve(root, 'src/renderer'))
+      .map((p) => p.slice(root.length + 1).replace(/\\/g, '/'))
+      .filter((rel) => rel !== 'src/renderer/styles/tokens.css')
+      .sort()
+    expect(actual).toEqual([...files].sort())
+  })
 
   it.each(files)('%s has no raw hex colors', (rel) => {
     const css = readFileSync(resolve(root, rel), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')

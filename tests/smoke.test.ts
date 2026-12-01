@@ -56,19 +56,24 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
     expect(f.ok, f.f).toBe(true)
   }
   expect(a.buttons).toEqual({ max1: true, icon1: true, max2: true, icon2: true, min: true })
+  expect(a.blockedBeforeProbes).toEqual([])
   expect(a.pageFetchRejected).toBe(true)
-  // Only the main-process probe may appear; the page itself made no blocked request.
-  expect(a.blocked).toEqual(['https://example.com/probe'])
+  expect(a.pageImageBlocked).toBe(true)
+  expect(a.windowOpenDenied).toBe(true)
+  expect(a.blocked).toContain('https://example.com/probe')
+  expect(a.blocked.every((u: string) => u === 'https://example.com/probe' || u === 'https://example.com/pixel.png')).toBe(true)
 
   // scenario A
   const s = a.scenario
   expect(s.emptyShown).toBe(true)
+  expect(s.emptyImportBtnVisible).toBe(true)
   expect(s.homeTabs).toContain('btn-stats')
   expect(s.homeTabs).toContain('btn-backup')
   expect(s.homeTabs).toContain('btn-import')
   expect(s.homeTabs).toContain('btn-settings')
   expect(s.homeTabs).toContain('btn-new-set')
   expect(s.homeTabs).toContain('btn-empty-new')
+  expect(s.homeTabs).toContain('btn-empty-import')
   expect(s.dialogOpened).toBe(true)
   dialogOk(s.dialogAttrs, s.dialogAttrs.label)
   expect(s.focusInDialog).toBe(true)
@@ -88,6 +93,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(s.matchEnabledTwoCards).toBe(true)
   expect(s.statsEnabledEmpty).toBe(true)
   expect(s.exportDisabledEmpty).toBe(true)
+  expect(s.editorEmptyShown).toBe(true)
   expect(s.afterAdd).toEqual(['T1', 'T2', 'T3', 'T4', 'T5'])
   expect(s.addRefocused).toBe(true)
   expect(s.addCleared).toBe(true)
@@ -426,6 +432,28 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
     { term: 'Osmosis\n(water)', definition: 'Diffusion across\na "semi-permeable" membrane' },
     { term: 'ATP', definition: 'Energy currency' }
   ])
+  expect(s.emptyUnsortedHintOk).toBe(true)
+  expect(s.stage15Audit).toHaveLength(10)
+  expect(s.stage15Audit.map((x: { view: string }) => x.view)).toEqual([
+    'home',
+    'review',
+    'import',
+    'stats',
+    'settings',
+    'editor',
+    'flashcards',
+    'learn',
+    'test',
+    'match'
+  ])
+  for (const entry of s.stage15Audit) {
+    expect(entry, entry.view).toEqual({
+      view: entry.view,
+      buttonsOk: true,
+      tabAdvanced: true,
+      noHorizOverflow: true
+    })
+  }
 
   // Copy backup created in launch 1 into a brand-new clean temp folder for launch 3
   copyFileSync(join(dataDir, 'smoke-export', 'smoke-backup.zip'), join(dataDir3, 'restore-input.zip'))
@@ -504,6 +532,8 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(c.crash).toBeUndefined()
   expect(c.userData).toBe(dataDir3)
   expect(r3.emptyShown).toBe(true)
+  expect(r3.emptyImportBtnVisible).toBe(true)
+  expect(r3.emptyImportOpensImportPage).toBe(true)
   expect(r3.initialSets).toBe(0)
   expect(r3.backupDialogOpened).toBe(true)
   expect(r3.confirmOpened).toBe(true)

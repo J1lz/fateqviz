@@ -29,10 +29,11 @@ export function TitleBar() {
         <Star />
       </div>
       <div className="titlebar__buttons" onDoubleClick={(e) => e.stopPropagation()}>
-        <button className="tb-btn" data-testid="btn-minimize" aria-label={t.minimize} disabled={!real} onClick={api.minimize}>
+        <button type="button" className="tb-btn" data-testid="btn-minimize" aria-label={t.minimize} disabled={!real} onClick={api.minimize}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 12h10" /></svg>
         </button>
         <button
+          type="button"
           className="tb-btn"
           data-testid="btn-maximize"
           data-maximized={maxed}
@@ -44,7 +45,7 @@ export function TitleBar() {
             {maxed ? <path d="M5 5V2h9v9h-3M2 5h9v9H2z" /> : <path d="M2.5 2.5h11v11h-11z" />}
           </svg>
         </button>
-        <button className="tb-btn tb-btn--close" data-testid="btn-close" aria-label={t.close} disabled={!real} onClick={api.close}>
+        <button type="button" className="tb-btn tb-btn--close" data-testid="btn-close" aria-label={t.close} disabled={!real} onClick={api.close}>
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13" /></svg>
         </button>
       </div>

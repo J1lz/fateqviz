@@ -203,11 +203,23 @@ export function HomePage({
           {error && <ErrorNote text={error} />}
           {loaded && visible.length === 0 && (
             <div className="empty" data-testid="empty">
-              <p className="empty__title">{selectedFolder ? t.emptyFolder : sets.length === 0 ? t.noSets : t.emptyUnsorted}</p>
-              <p>{selectedFolder ? t.emptyFolderHint : t.noSetsHint}</p>
-              <button type="button" className="btn btn--primary" data-testid="btn-empty-new" onClick={() => setCreating(true)}>
-                + {t.newSet}
-              </button>
+              <p className="empty__title" data-testid="empty-title">{selectedFolder ? t.emptyFolder : sets.length === 0 ? t.noSets : t.emptyUnsorted}</p>
+              <p data-testid="empty-hint">{selectedFolder ? t.emptyFolderHint : sets.length === 0 ? t.noSetsHint : t.emptyUnsortedHint}</p>
+              <div className="empty__actions">
+                <button type="button" className="btn btn--primary" data-testid="btn-empty-new" onClick={() => setCreating(true)}>
+                  + {t.newSet}
+                </button>
+                {sets.length === 0 && (
+                  <button
+                    type="button"
+                    className="btn"
+                    data-testid="btn-empty-import"
+                    onClick={() => onImport(selectedFolder ? selectedFolder.id : null)}
+                  >
+                    {t.importBtn}
+                  </button>
+                )}
+              </div>
             </div>
           )}
           <div className="grid">

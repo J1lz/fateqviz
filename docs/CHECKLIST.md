@@ -221,7 +221,17 @@ Tick a box only after running the check.
 - [ ] Manual import of a real local Anki `.txt` export file in `npm run dev` (to verify by the user)
 
 ## Stage 15: Polish and safety pass
-- [ ] 
+- [x] Offline and Electron security hardening (`src/main/security.ts`, `src/main/index.ts`, `src/renderer/index.html`): pure `isAllowedRequestUrl(url, devUrl?)` with malformed-URL safety, `setPermissionRequestHandler` / `setPermissionCheckHandler` denying all permissions, `will-attach-webview` blocked alongside `setWindowOpenHandler` and `will-navigate`, strict offline CSP preserved (`tests/safety.test.ts`, executed)
+- [x] React crash safety (`src/renderer/components/ErrorBoundary.tsx`, `src/renderer/App.tsx`, `src/renderer/styles/global.css`): `ErrorBoundary` wrapping `<main className="content">` inside `I18nProvider`, flat-paper `ErrorFallback` with `role="alert"`, inline SVG icon, localized EN/RU data-safety notice, Return to My sets + Reload window buttons (`tests/errorBoundary.test.tsx`, executed)
+- [x] Empty states, errors, and confirmations polish: `HomePage` dedicated `emptyUnsortedHint` + secondary `Import` button (`btn-empty-import`) in truly empty state, `SetEditor` styled `editor-empty` + `loadErrorTitle`/`loadErrorHint` recovery across `SetEditor`/`FlashcardsPage`/`LearnPage`/`TestPage`/`ReviewPage`/`MatchPage`/`StatsPage`, `logStudyAnswers` error surfacing, confirm dialogs intact on `deleteSet`/`deleteFolder`/`restoreBackup` (smoke launch 1 and 3, executed)
+- [x] Accessibility and contrast pass: universal token-only `:where(...):focus-visible` rule in `global.css`, explicit `type="button"` / `type="submit"`, `aria-pressed` and `role="img"` audit across renderer screens, `['paper', 'success']` contrast >= 4.5 in light and dark themes, and full `src/renderer` CSS coverage guard (`tests/style.test.ts`, 57 tests, executed)
+- [x] SemVer bumped to `0.2.0` in `package.json` per `docs/PLAN.md` section 7 with zero new dependencies (`package-lock.json`, `THIRD-PARTY-NOTICES.md`, `src/main/db/migrations.ts` unchanged) (executed)
+- [x] End-to-end Electron smoke pass (`src/main/smoke.ts`, `tests/smoke.test.ts`): multi-vector offline probes (`fetch`, `new Image()`, `window.open`), zero unexpected blocked requests (`blockedBeforeProbes === []`), `emptyUnsortedHint` check, `btn-empty-import` -> `ImportPage` in Launch 3, and 10-view audit (`buttonsOk`, `tabAdvanced`, `noHorizOverflow` at `800x560`) (smoke launch 1, 2, 3, executed)
+- [x] `npm run typecheck` clean, `npm test` green three runs in a row (`27 passed (27)`, `337 passed (337)`), `npm run smoke:dev` green (`failedLoads: 0`) (executed)
+- [x] Real `%APPDATA%\Fateqviz` unchanged (count, listing hash, sha256 of `fateqviz.db`) (executed)
+- [x] Screenshots updated via `npm run screenshots` and visually inspected (`stage2-empty.png`, `stage2-home.png`, `stage2-editor.png`, `stage13-settings-dark.png`) (executed)
+- [ ] Disconnect internet and verify all features work manually in `npm run dev` (to verify by the user)
+- [ ] Visual check of `stage2-empty.png`, `stage2-home.png`, `stage2-editor.png`, `stage13-settings-dark.png`, focus outlines, and dark/light contrast (to verify by the user)
 
 ## Stage 16: Release
 - [ ] 

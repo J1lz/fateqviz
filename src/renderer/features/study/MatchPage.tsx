@@ -303,8 +303,8 @@ export function MatchPage({ setId, onBack }: { setId: number; onBack: () => void
         {phase === 'tooFew' && (
           <div className="match__center">
             <div className="empty" data-testid="match-too-few">
-              <p className="empty__title">{t.matchTooFewTitle}</p>
-              <p>{t.matchTooFewHint}</p>
+              <p className="empty__title">{error ? t.loadErrorTitle : t.matchTooFewTitle}</p>
+              <p>{error ? t.loadErrorHint : t.matchTooFewHint}</p>
               <button type="button" className="btn btn--primary" data-testid="btn-match-done" onClick={onBack}>
                 ← {t.studyBack}
               </button>
@@ -354,12 +354,12 @@ export function MatchPage({ setId, onBack }: { setId: number; onBack: () => void
                   >
                     <span className={`match-tile__text${isLong ? ' match-tile__text--long' : ''}`}>{tile.text}</span>
                     {state === 'matched' && (
-                      <span className="match-tile__badge match-tile__badge--matched" aria-label={t.matchTileMatched}>
+                      <span className="match-tile__badge match-tile__badge--matched" role="img" aria-label={t.matchTileMatched}>
                         <CheckIcon className="match-tile__icon" />
                       </span>
                     )}
                     {state === 'wrong' && (
-                      <span className="match-tile__badge match-tile__badge--wrong" aria-label={t.matchTileWrong}>
+                      <span className="match-tile__badge match-tile__badge--wrong" role="img" aria-label={t.matchTileWrong}>
                         <CrossIcon className="match-tile__icon" />
                       </span>
                     )}

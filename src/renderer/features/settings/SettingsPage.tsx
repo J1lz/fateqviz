@@ -347,7 +347,7 @@ function SpeakerIcon({ speaking }: { speaking: boolean }) {
 
 function TtsNoticeIcon({ label }: { label: string }) {
   return (
-    <svg className="study__tts-icon" viewBox="0 0 20 20" aria-label={label} focusable="false">
+    <svg className="study__tts-icon" viewBox="0 0 20 20" role="img" aria-label={label} focusable="false">
       <circle cx="10" cy="10" r="8" />
       <path d="M10 6.5v4.5M10 13.8h.01" />
     </svg>

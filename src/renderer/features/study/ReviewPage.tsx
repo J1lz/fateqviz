@@ -236,7 +236,8 @@ export function ReviewPage({ setId, onBack }: { setId: number | null; onBack: ()
         {phase === 'empty' && (
           <div className="review__center">
             <div className="empty" data-testid="review-empty">
-              <p className="empty__title">{t.noCards}</p>
+              <p className="empty__title">{error ? t.loadErrorTitle : t.noCards}</p>
+              {error && <p>{t.loadErrorHint}</p>}
               <button type="button" className="btn btn--primary" data-testid="btn-review-done" onClick={onBack}>
                 ← {backLabel}
               </button>

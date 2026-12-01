@@ -53,6 +53,7 @@ export function StatsPage({
       setError(mapError(r.error, t))
       return
     }
+    setError(null)
     setCardHistoryBySet((prev) => ({ ...prev, [setId]: r.data }))
   }, [t])
 
@@ -142,6 +143,16 @@ export function StatsPage({
         {error && <ErrorNote text={error} />}
 
         <div className="stage__scroll stats__scroll">
+          {!loaded && error && (
+            <div className="empty" data-testid="stats-load-error">
+              <p className="empty__title">{t.loadErrorTitle}</p>
+              <p>{t.loadErrorHint}</p>
+              <button type="button" className="btn btn--primary" onClick={onBack}>
+                ← {backLabel}
+              </button>
+            </div>
+          )}
+
           {loaded && overview.totals.sets === 0 && (
             <div className="empty" data-testid="stats-empty">
               <p className="empty__title">{t.statsEmptyTitle}</p>

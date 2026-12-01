@@ -1,3 +1,65 @@
+# Этап 15: полировка и безопасность (Polish and safety pass)
+
+## Что сделано
+- **Офлайн-защита и изоляция Electron (`src/main/security.ts`, `src/main/index.ts`, `src/renderer/index.html`)**:
+  - Новые npm-зависимости и миграции БД не добавлялись (`package-lock.json`, `THIRD-PARTY-NOTICES.md` и `src/main/db/migrations.ts` не изменялись).
+  - Вынесен чистый тестируемый фильтр `isAllowedRequestUrl(url, devUrl?)` в `src/main/security.ts`: разрешает только `file:`, `data:`, `blob:` и `fateqviz-media:`, а также `devtools:` и точный хост `devUrl` (включая HMR WebSocket `ws:`/`wss:` на том же хосте) только при заданном `devUrl`. Некорректные URL безопасно обрабатываются через `try/catch` и возвращают `false`.
+  - В `src/main/index.ts` подключен `isAllowedRequestUrl(details.url, devUrl)` в `session.defaultSession.webRequest.onBeforeRequest`, добавлен явный запрет всех браузерных разрешений (`setPermissionRequestHandler` -> `false`, `setPermissionCheckHandler` -> `false`), а также блокировка встраивания `<webview>` (`will-attach-webview` -> `preventDefault()`) вместе с существующими `setWindowOpenHandler` (`deny`) и `will-navigate` (`preventDefault()`).
+  - В `src/renderer/index.html` сохранена строгая офлайн-политика CSP (`default-src 'none'`, `connect-src 'none'`, `base-uri 'none'`, `form-action 'none'`).
+- **Защита от сбоев рендера React (`src/renderer/components/ErrorBoundary.tsx`, `src/renderer/App.tsx`, `src/renderer/styles/global.css`)**:
+  - Добавлен компонент `ErrorBoundary` и чистый презентационный компонент `ErrorFallback`.
+  - В `src/renderer/App.tsx` содержимое `<main className="content">` (внутри `I18nProvider`) обернуто в `<ErrorBoundary resetKey={viewKey} onResetHome={...}>`, а ошибка загрузки начальных настроек сохраняется в `settingsError`.
+  - `ErrorFallback` оформлен в эстетике 1930-х на плоской бумаге `--color-paper` с `role="alert"`, встроенной SVG-иконкой ошибки, локализованным сообщением о сохранности локальной базы и двумя кнопками восстановления («Вернуться в «Мои наборы»» и «Перезагрузить окно»).
+- **Полировка пустых состояний, ошибок и доступности (`HomePage`, `SetEditor`, экраны обучения, `ImportPage`, `StatsPage`, `SettingsPage`, `TitleBar`, `sets.css`, `global.css`)**:
+  - **Результаты аудита и исправления**:
+    - `HomePage.tsx`: исправлено пустое состояние фильтра «Без папки» при наличии наборов в папках (вместо `noSetsHint` выводится точная подсказка `emptyUnsortedHint`), а в полностью пустом приложении рядом с `+ Новый набор` (`btn-empty-new`) добавлена кнопка `Импорт` (`btn-empty-import`).
+    - `SetEditor.tsx`: блок 0 карточек оформлен на плоской бумаге (`data-testid="editor-empty"`), а при ошибке `getSet` (`!set && error`) добавлена панель восстановления с локализованными `loadErrorTitle` / `loadErrorHint` и кнопкой возврата. Удаление отдельной карточки оставлено без диалога подтверждения, диалоги подтверждения сохранены для `deleteSet`, `deleteFolder` и `restoreBackup`.
+    - `FlashcardsPage.tsx`, `LearnPage.tsx`, `TestPage.tsx`, `ReviewPage.tsx`, `MatchPage.tsx`, `StatsPage.tsx`: добавлены понятные экраны восстановления при ошибке загрузки, а в `LearnPage` и `TestPage` проверяются ответы `logStudyAnswers` с выводом `ErrorNote` при сбое IPC.
+    - Доступность: в `global.css` добавлено универсальное правило `:where(button, input, textarea, select, a, [role='button'], [role='switch'], [tabindex]):focus-visible` только на токенах, в `TitleBar.tsx` проставлен `type="button"`, в `TestPage.tsx` для `AnswerBar` выставляется явный `aria-pressed` (включая `false`), добавлен `role="img"` для иконок с `aria-label` (`FlashcardsPage`, `SettingsPage`, `TestPage`, `MatchPage`, `ImportPage`).
+- **Локализация и версия (`src/renderer/locales/en.json`, `src/renderer/locales/ru.json`, `package.json`)**:
+  - Добавлены 7 новых ключей (`emptyUnsortedHint`, `loadErrorTitle`, `loadErrorHint`, `crashTitle`, `crashBody`, `crashReturnHome`, `crashReload`) в EN и RU с полным паритетом, без длинных тире и запрещенных брендов.
+  - Версия в `package.json` обновлена с `0.0.1` до `0.2.0` согласно `docs/PLAN.md` (раздел 7).
+- **Модульные тесты (`tests/safety.test.ts`, `tests/errorBoundary.test.tsx`, `tests/style.test.ts`)**:
+  - `tests/safety.test.ts` (7 тестов): все случаи `isAllowedRequestUrl` (production и dev), проверка директив CSP в `index.html`, проверка флагов безопасности и обработчиков в `src/main/index.ts`, статический аудит всех файлов `src/` (кроме `smoke.ts`) на отсутствие `fetch(`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `navigator.sendBeacon` и внешних `http://`/`https://` URL, а также проверка версии `0.2.0`.
+  - `tests/errorBoundary.test.tsx` (4 теста): проверка `getDerivedStateFromError`, рендер `ErrorFallback` в EN и RU с `role="alert"`, SVG-иконкой и кнопками восстановления, а также рендер дочернего элемента.
+  - `tests/style.test.ts` (+3 теста, всего 57): добавлена проверка контраста `paper` на `success` для светлой и темной тем и автоматическая проверка покрытия всех `.css`-файлов в `src/renderer`.
+
+## Как работает smoke для этапа 15 (`src/main/smoke.ts`, `tests/smoke.test.ts`)
+- В запуске 1: на пустой главной странице проверяется видимость и Tab-достижимость `btn-empty-import`; при создании пустого набора проверяется `editor-empty`. В конце запуска 1 временно переносятся наборы без папки в существующую папку и проверяются `empty-title` / `empty-hint` (`emptyUnsortedHint`, отсутствие `btn-empty-import`), после чего исходное распределение наборов полностью восстанавливается.
+- Далее запускается сквозной аудит `auditView` по всем 10 экранам (`home`, `review`, `import`, `stats`, `settings`, `editor`, `flashcards`, `learn`, `test`, `match`): проверяется наличие `type="button"`/`type="submit"` и непустого доступного имени у каждой видимой активной кнопки, продвижение фокуса по `Tab` и отсутствие горизонтального переполнения при `800x560`.
+- В конце запуска 1 проверяется `blockedBeforeProbes === []` (ни одного случайного сетевого запроса за весь сценарий), а затем выполняются многовекторные сетевые пробы (`fetch('https://example.com')` отклонен, `new Image()` на `https://example.com/pixel.png` заблокирован, `window.open('https://example.com')` возвращает `null` без нового окна или навигации, `session.defaultSession.fetch('https://example.com/probe')` записан в `blocked`).
+- В запуске 3 (чистая папка до восстановления): проверяется `btn-empty-import` и его переход на `ImportPage`.
+
+## Результаты тестов (выполнено)
+- База до изменений (`npm test`, вне песочницы, т.к. в песочнице Electron завершается с кодом `2147483651`): `Test Files 25 passed (25)`, `Tests 323 passed (323)`, `22.78s` (`smoke.test.ts` `22616ms`).
+- `npm run typecheck`: чисто (0 ошибок).
+- Целевые unit-тесты (`npx vitest run tests/safety.test.ts tests/errorBoundary.test.tsx tests/style.test.ts tests/identity.test.ts tests/agents.test.ts`): `Test Files 5 passed (5)`, `Tests 80 passed (80)`.
+- `npm test` три раза подряд после финальных правок (вне песочницы):
+  1. `Test Files 27 passed (27)`, `Tests 337 passed (337)`, `28.78s` (`smoke.test.ts` `28585ms`).
+  2. `Test Files 27 passed (27)`, `Tests 337 passed (337)`, `28.75s` (`smoke.test.ts` `28585ms`).
+  3. `Test Files 27 passed (27)`, `Tests 337 passed (337)`, `28.88s` (`smoke.test.ts` `28713ms`).
+- `npm run smoke:dev`: `smoke:dev OK {"rootChildren":1,"fateqviz":"object","failedLoads":0,"heading":"Мои наборы","tile":{"title":"Smoke set","count":"4 карты","tiles":1}}`.
+- `npm run screenshots`: успешно (`failedLoads: 0`, `tiles: 7`).
+- Аудит кода (`src/`, `tests/`): длинных тире (`\u2014`) `0`, упоминаний запрещенного бренда `0`. Файлы `package-lock.json`, `THIRD-PARTY-NOTICES.md` и `src/main/db/migrations.ts` не изменялись. Коммиты и git-бандлы не создавались.
+
+## Скриншоты и визуальная проверка (`docs/design/screens`, 1000x700)
+- Перегенерированы и визуально проверены `stage2-empty.png`, `stage2-home.png`, `stage2-editor.png` и `stage13-settings-dark.png`.
+- На `stage2-empty.png` кнопки «+ Новый набор» и «Импорт» ровно центрированы внутри блока на плоской бумаге `--color-paper`; на `stage2-home.png`, `stage2-editor.png` и `stage13-settings-dark.png` регрессий и сдвигов верстки нет.
+
+## Выполнено и только прочитано
+- Выполнено: `npm run typecheck`, целевые unit-тесты (`safety.test.ts`, `errorBoundary.test.tsx`, `style.test.ts`, `identity.test.ts`, `agents.test.ts`), `npm test` (база + 3 финальных прогона подряд), `npm run smoke:dev`, `npm run screenshots` с визуальной проверкой PNG, снимки `%APPDATA%\Fateqviz` до и после, проверка процессов, аудит длинных тире и бренда, `git status -s`, `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/CHECKLIST.md`, `src/renderer/i18n.tsx`, `src/renderer/main.tsx`, `src/renderer/components/FeedbackBadge.tsx`, `src/renderer/features/sets/CardRow.tsx`, `src/renderer/features/sets/DeckCard.tsx`, `src/renderer/features/sets/imageControl.tsx`, `src/renderer/features/sets/Modal.tsx`, `src/renderer/features/sets/ConfirmDialog.tsx`, `src/renderer/features/sets/FolderDialog.tsx`, `src/renderer/features/sets/NewSetDialog.tsx`, `src/renderer/features/sets/draft.ts`, `src/renderer/features/import/ExportDialog.tsx`, `src/renderer/features/import/BackupDialog.tsx`, `src/renderer/features/study/test.css`, `src/renderer/features/study/match.css`, `src/renderer/components/TitleBar.css`, `src/renderer/styles/tokens.css`, `src/renderer/styles/motion.css`, `scripts/screenshots.mjs`, `scripts/smoke-dev.mjs`, `tests/feedback.test.tsx`.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `180` файлов, `LIST_HASH=E349850A5AA8D1C06065B5FAD356592C96CBCFE4284EA68413C65419643B0924`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- `%APPDATA%\Fateqviz` после: `180` файлов, `LIST_HASH=E349850A5AA8D1C06065B5FAD356592C96CBCFE4284EA68413C65419643B0924`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- Полностью идентичны.
+
+## Что осталось для ручной проверки
+- В `docs/CHECKLIST.md` оставлены неотмеченными ручной запуск `npm run dev` с отключенным интернетом и визуальная проверка скриншотов, фокуса клавиатуры и контрастности пользователем (`to verify by the user`).
+
+---
+
 # Этап 14: импорт из Anki (Anki import, v1)
 
 ## Что сделано

@@ -316,6 +316,15 @@ export function SetEditor({
         </div>
       </div>
       {error && <ErrorNote text={error} />}
+      {!set && error && (
+        <div className="empty" data-testid="editor-load-error">
+          <p className="empty__title">{t.loadErrorTitle}</p>
+          <p>{t.loadErrorHint}</p>
+          <button type="button" className="btn btn--primary" onClick={back}>
+            ← {t.back}
+          </button>
+        </div>
+      )}
       {set && (
         <>
           <section className="panel">
@@ -344,7 +353,11 @@ export function SetEditor({
             </label>
           </section>
           <h2 className="section-title">{t.cardsHeading} <span data-testid="editor-count">{cardCountLabel(cards.length, lang)}</span></h2>
-          {cards.length === 0 && <p className="panel">{t.noCards}</p>}
+          {cards.length === 0 && (
+            <div className="panel editor-empty" data-testid="editor-empty">
+              <p className="editor-empty__text">{t.noCards}</p>
+            </div>
+          )}
           <ol className="cards">
             {cards.map((c, i) => (
               <CardRow

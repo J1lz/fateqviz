@@ -169,7 +169,9 @@ export function TestPage({ setId, onBack }: { setId: number; onBack: () => void 
         reviewedAt
       }))
       for (let i = 0; i < entries.length; i += 500) {
-        void callApi(window.fateqviz.db.logStudyAnswers(entries.slice(i, i + 500)))
+        void callApi(window.fateqviz.db.logStudyAnswers(entries.slice(i, i + 500))).then((res) => {
+          if (!res.ok) setError(mapError(res.error, t))
+        })
       }
     }
   }, [test, result, answers, t])
@@ -219,6 +221,16 @@ export function TestPage({ setId, onBack }: { setId: number; onBack: () => void 
         {error && <ErrorNote text={error} />}
 
         <div className="stage__scroll test__scroll" ref={scrollRef}>
+          {!loaded && error && (
+            <div className="empty" data-testid="test-load-error">
+              <p className="empty__title">{t.loadErrorTitle}</p>
+              <p>{t.loadErrorHint}</p>
+              <button type="button" className="btn btn--primary" onClick={onBack}>
+                ← {t.studyBack}
+              </button>
+            </div>
+          )}
+
           {loaded && cards.length === 0 && (
             <div className="empty" data-testid="test-empty">
               <p className="empty__title">{t.noCards}</p>
@@ -590,7 +602,11 @@ function QuestionCard({
                       ))}
                     </select>
                     {submitted && graded && (
-                      <span className={`test-match-icon test-match-icon--${state}`} aria-label={graded.correct ? t.feedbackCorrect : t.feedbackWrong}>
+                      <span
+                        className={`test-match-icon test-match-icon--${state}`}
+                        role="img"
+                        aria-label={graded.correct ? t.feedbackCorrect : t.feedbackWrong}
+                      >
                         {graded.correct ? <CheckSvg className="test-bar__svg" /> : <CrossSvg className="test-bar__svg" />}
                       </span>
                     )}
@@ -631,7 +647,7 @@ function AnswerBar({
       data-testid={testid}
       data-choice={choice}
       data-answer-state={state}
-      aria-pressed={state === 'selected' ? true : undefined}
+      aria-pressed={!disabled ? state === 'selected' : undefined}
       disabled={disabled}
       onClick={onClick}
     >
