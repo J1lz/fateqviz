@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent as ReactMouseEvent } from 'react'
 import type { DueSummary, Folder, SetWithCount } from '../../../shared/dbTypes'
-import { setCountLabel } from '../../../shared/plural'
+import { cardCountLabel, setCountLabel } from '../../../shared/plural'
 import { useI18n } from '../../i18n'
 import { ConfirmDialog } from './ConfirmDialog'
 import { DeckCard } from './DeckCard'
@@ -42,6 +42,16 @@ export function HomePage({
   const [backupOpen, setBackupOpen] = useState(false)
   const [folderModal, setFolderModal] = useState<'new' | 'rename' | null>(null)
   const [deletingFolder, setDeletingFolder] = useState(false)
+  const [contextMenu, setContextMenu] = useState<{
+    set: SetWithCount
+    x: number
+    y: number
+    trigger: HTMLButtonElement | null
+  } | null>(null)
+  const [deletingSet, setDeletingSet] = useState<SetWithCount | null>(null)
+  const [deletingSetBusy, setDeletingSetBusy] = useState(false)
+  const menuRef = useRef<HTMLDivElement>(null)
+  const menuDeleteRef = useRef<HTMLButtonElement>(null)
 
   const load = useCallback(async () => {
     const [sr, fr, dr] = await Promise.all([
@@ -77,6 +87,87 @@ export function HomePage({
       return
     }
     onFilter(selectionAfterDelete(active, id))
+    await load()
+  }
+
+  const openContextMenu = (set: SetWithCount, e: ReactMouseEvent<HTMLButtonElement>) => {
+    e.preventDefault()
+    const trigger = e.currentTarget
+    let x = e.clientX
+    let y = e.clientY
+    if (x === 0 && y === 0) {
+      const rect = trigger.getBoundingClientRect()
+      x = Math.round(rect.left + rect.width / 2)
+      y = Math.round(rect.top + rect.height / 2)
+    }
+    setContextMenu({ set, x, y, trigger })
+  }
+
+  useLayoutEffect(() => {
+    if (!contextMenu || !menuRef.current) return
+    const el = menuRef.current
+    const rect = el.getBoundingClientRect()
+    const pad = 8
+    const minTop = 44
+    const maxLeft = Math.max(pad, window.innerWidth - rect.width - pad)
+    const maxTop = Math.max(minTop, window.innerHeight - rect.height - pad)
+    const clampedX = Math.min(Math.max(pad, contextMenu.x), maxLeft)
+    const clampedY = Math.min(Math.max(minTop, contextMenu.y), maxTop)
+    el.style.left = `${clampedX}px`
+    el.style.top = `${clampedY}px`
+  }, [contextMenu])
+
+  useEffect(() => {
+    if (!contextMenu) return
+    menuDeleteRef.current?.focus()
+    const close = () => setContextMenu(null)
+    const onMouseDown = (e: MouseEvent) => {
+      if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) return
+      close()
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault()
+        const trigger = contextMenu.trigger
+        setContextMenu(null)
+        if (trigger?.isConnected) trigger.focus()
+      }
+    }
+    const onScroll = () => close()
+    const onResize = () => close()
+    const onBlur = () => close()
+    document.addEventListener('mousedown', onMouseDown)
+    document.addEventListener('keydown', onKeyDown)
+    window.addEventListener('resize', onResize)
+    window.addEventListener('blur', onBlur)
+    window.addEventListener('scroll', onScroll, true)
+    return () => {
+      document.removeEventListener('mousedown', onMouseDown)
+      document.removeEventListener('keydown', onKeyDown)
+      window.removeEventListener('resize', onResize)
+      window.removeEventListener('blur', onBlur)
+      window.removeEventListener('scroll', onScroll, true)
+    }
+  }, [contextMenu])
+
+  const handleMenuDelete = () => {
+    if (!contextMenu) return
+    const { set, trigger } = contextMenu
+    if (trigger?.isConnected) trigger.focus()
+    setContextMenu(null)
+    setDeletingSet(set)
+  }
+
+  const removeSet = async () => {
+    if (!deletingSet || deletingSetBusy) return
+    setDeletingSetBusy(true)
+    const r = await callApi(window.fateqviz.db.deleteSet(deletingSet.id))
+    setDeletingSetBusy(false)
+    setDeletingSet(null)
+    if (!r.ok) {
+      setError(mapError(r.error, t))
+      return
+    }
     await load()
   }
 
@@ -223,7 +314,15 @@ export function HomePage({
             </div>
           )}
           <div className="grid">
-            {visible.map((s, i) => <DeckCard key={s.id} set={s} index={i} onOpen={() => onOpen(s.id)} />)}
+            {visible.map((s, i) => (
+              <DeckCard
+                key={s.id}
+                set={s}
+                index={i}
+                onOpen={() => onOpen(s.id)}
+                onContextMenu={(e) => openContextMenu(s, e)}
+              />
+            ))}
           </div>
         </div>
       </div>
@@ -264,6 +363,44 @@ export function HomePage({
             .replace('{count}', setCountLabel(counts.byFolder[selectedFolder.id] ?? 0, lang))}
           onCancel={() => setDeletingFolder(false)}
           onConfirm={removeFolder}
+        />
+      )}
+      {contextMenu && (
+        <div
+          ref={menuRef}
+          className="context-menu"
+          role="menu"
+          aria-label={`${t.setActionsMenu}: ${contextMenu.set.title}`}
+          data-testid="deck-context-menu"
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onContextMenu={(e) => e.preventDefault()}
+        >
+          <button
+            ref={menuDeleteRef}
+            type="button"
+            role="menuitem"
+            className="context-menu__item context-menu__item--danger"
+            data-testid="deck-menu-delete"
+            onClick={handleMenuDelete}
+          >
+            <svg className="context-menu__icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+              <path d="M2.5 4.5h11M6 4.5V3a1 1 0 0 1 1-1h2a1 1 0 0 1 1 1v1.5M4.5 4.5l.7 8.5a1 1 0 0 0 1 .9h3.6a1 1 0 0 0 1-.9l.7-8.5M6.8 7.2v4.2M9.2 7.2v4.2" />
+            </svg>
+            <span>{t.delete}</span>
+          </button>
+        </div>
+      )}
+      {deletingSet && (
+        <ConfirmDialog
+          title={t.confirmDeleteTitle}
+          body={t.confirmDeleteBody
+            .replace('{title}', deletingSet.title)
+            .replace('{count}', cardCountLabel(deletingSet.card_count, lang))}
+          disabled={deletingSetBusy}
+          onCancel={() => {
+            if (!deletingSetBusy) setDeletingSet(null)
+          }}
+          onConfirm={() => void removeSet()}
         />
       )}
     </div>

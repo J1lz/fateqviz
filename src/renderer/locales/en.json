@@ -15,6 +15,7 @@
   "cancel": "Cancel",
   "back": "Back to sets",
   "deleteSet": "Delete set",
+  "setActionsMenu": "Set actions",
   "delete": "Delete",
   "confirmDeleteTitle": "Delete this set?",
   "confirmDeleteBody": "The set \"{title}\" and its cards ({count}) will be deleted for good.",

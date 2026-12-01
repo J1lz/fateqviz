@@ -433,6 +433,7 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
     { term: 'ATP', definition: 'Energy currency' }
   ])
   expect(s.aiPromptBtnVisible).toBe(true)
+  expect(s.aiPromptBtnSizeOk).toBe(true)
   expect(s.aiPromptTabs).toContain('btn-copy-ai-prompt')
   expect(s.aiPromptCopiedVisible).toBe(true)
   expect(s.aiPromptCopiedIcon).toBe(true)
@@ -457,6 +458,28 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
     { term: 'Aphelion', definition: 'Самая дальняя точка орбиты', starred: 0 },
     { term: 'Perihelion', definition: 'Ближайшая точка орбиты', starred: 0 }
   ])
+  expect(s.contextMenuPreventedDefault).toBe(true)
+  expect(s.contextMenuOpened).toBe(true)
+  expect(s.contextMenuAttrs).toEqual({
+    role: 'menu',
+    inViewport: true,
+    noHorizOverflow: true,
+    deleteRole: 'menuitem',
+    deleteType: 'button',
+    deleteIcon: true,
+    deleteText: 'Удалить'
+  })
+  expect(s.contextMenuEscapeClosed).toBe(true)
+  expect(s.contextMenuEscapeFocusReturned).toBe(true)
+  expect(s.contextMenuClosedOnDeleteClick).toBe(true)
+  expect(s.contextMenuConfirmOpened).toBe(true)
+  expect(s.contextMenuConfirmBodyOk).toBe(true)
+  expect(s.contextMenuCancelClosed).toBe(true)
+  expect(s.contextMenuCancelKeptDeck).toBe(true)
+  expect(s.contextMenuCancelFocusReturned).toBe(true)
+  expect(s.contextMenuDeleteDialogClosed).toBe(true)
+  expect(s.contextMenuDeletedDeckCount).toBe(true)
+  expect(s.contextMenuDeletedInDb).toBe(true)
   expect(s.emptyUnsortedHintOk).toBe(true)
   expect(s.stage15Audit).toHaveLength(10)
   expect(s.stage15Audit.map((x: { view: string }) => x.view)).toEqual([

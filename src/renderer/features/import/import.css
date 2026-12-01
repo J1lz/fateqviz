@@ -235,8 +235,8 @@
 }
 
 .import-source--anki .import-ai-btn {
-  padding: 2px 8px;
-  font-size: 12px;
+  padding: 3px 10px;
+  font-size: 12.5px;
 }
 
 .import-anki__summary {
@@ -269,7 +269,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 4px 6px;
+  gap: 6px 8px;
 }
 
 .import-paste-head__label {
@@ -284,9 +284,9 @@
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  font: 700 11.5px/1.2 var(--font-body);
+  gap: 6px;
+  padding: 5px 13px;
+  font: 700 13.5px/1.2 var(--font-body);
   white-space: nowrap;
   color: var(--color-ink);
   background: var(--color-paper);
@@ -318,8 +318,8 @@
 
 .import-ai-btn__icon {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 16px;
+  height: 16px;
   fill: none;
   stroke: currentColor;
   stroke-width: 2;

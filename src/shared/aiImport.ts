@@ -43,7 +43,7 @@ const MAX_BAD_RAW_LEN = 120
 
 const RU_PROMPT_BODY = [
   'Сгенерируй набор учебных карточек для импорта в Fateqviz.',
-  'Верни ТОЛЬКО один блок кода в формате ```json ... ``` без пояснений до и после него.',
+  'Если ты умеешь создавать и прикреплять файлы для скачивания, сразу выдай готовый файл .json (UTF-8) по схеме ниже. Если такой возможности нет, верни ТОЛЬКО один блок кода в формате ```json ... ``` без пояснений до и после него.',
   '',
   'Схема JSON (fateqviz-set v1):',
   '```json',
@@ -74,7 +74,7 @@ const RU_PROMPT_BODY = [
 
 const EN_PROMPT_BODY = [
   'Generate a flashcard set for import into Fateqviz.',
-  'Return ONLY a single ```json ... ``` code block with no extra text before or after it.',
+  'If you can create and attach downloadable files, provide a ready-to-download .json file (UTF-8) matching the schema below right away. Otherwise, return ONLY a single ```json ... ``` code block with no extra text before or after it.',
   '',
   'JSON schema (fateqviz-set v1):',
   '```json',

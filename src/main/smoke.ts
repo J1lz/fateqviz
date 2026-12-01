@@ -1748,6 +1748,9 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     a.aiPromptBtnVisible = await js<boolean>(
       `(() => { const b = ${q('btn-copy-ai-prompt')}; if (!b) return false; const r = b.getBoundingClientRect(); return b.getAttribute('type') === 'button' && r.width > 0 && r.height > 0 })()`
     )
+    a.aiPromptBtnSizeOk = await js<boolean>(
+      `(() => { const b = ${q('btn-copy-ai-prompt')}; if (!b) return false; const r = b.getBoundingClientRect(); const fs = parseFloat(getComputedStyle(b).fontSize); return fs >= 13 && r.height >= 28 })()`
+    )
     await focus('btn-import-file')
     a.aiPromptTabs = await tabs(10)
 
@@ -1821,12 +1824,81 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
           .prepare('SELECT term, definition, starred FROM cards WHERE set_id = ? ORDER BY position')
           .all(aiSetDb.id) as { term: string; definition: string; starred: number }[])
       : []
-    if (aiSetDb) {
-      await js(`window.fateqviz.db.deleteSet(${aiSetDb.id})`)
-    }
     await click('btn-back')
     await homeLoaded()
-    await until(async () => (await count('deck')) === 5)
+    await until(async () => (await count('deck')) === 6)
+
+    // Stage 16b: DeckCard right-click context menu -> Escape -> Delete -> Cancel -> Delete -> Confirm
+    const aiTileSel = `document.querySelector('[data-testid="deck"][data-set-id="${aiSetDb?.id ?? -1}"]')`
+    const dispatchAiContextMenu = () =>
+      js<boolean>(`(() => {
+        const d = ${aiTileSel}
+        if (!d) return false
+        d.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+        const r = d.getBoundingClientRect()
+        const ev = new MouseEvent('contextmenu', {
+          bubbles: true,
+          cancelable: true,
+          button: 2,
+          clientX: Math.round(r.right - 6),
+          clientY: Math.round(r.bottom - 6)
+        })
+        d.dispatchEvent(ev)
+        return ev.defaultPrevented
+      })()`)
+
+    a.contextMenuPreventedDefault = await dispatchAiContextMenu()
+    a.contextMenuOpened = await waitFor('deck-context-menu')
+    a.contextMenuAttrs = await js<{
+      role: string | null
+      inViewport: boolean
+      noHorizOverflow: boolean
+      deleteRole: string | null
+      deleteType: string | null
+      deleteIcon: boolean
+      deleteText: string | null
+    }>(`(() => {
+      const m = ${q('deck-context-menu')}
+      const btn = m?.querySelector('[data-testid="deck-menu-delete"]')
+      const r = m?.getBoundingClientRect()
+      return {
+        role: m?.getAttribute('role') ?? null,
+        inViewport: !!r && r.top >= 40 && r.left >= 0 && r.right <= window.innerWidth && r.bottom <= window.innerHeight,
+        noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+        deleteRole: btn?.getAttribute('role') ?? null,
+        deleteType: btn?.getAttribute('type') ?? null,
+        deleteIcon: !!btn?.querySelector('svg'),
+        deleteText: btn?.textContent?.trim() ?? null
+      }
+    })()`)
+
+    await key('Escape')
+    a.contextMenuEscapeClosed = await gone('deck-context-menu')
+    a.contextMenuEscapeFocusReturned = await js<boolean>(`document.activeElement === ${aiTileSel}`)
+
+    await dispatchAiContextMenu()
+    await waitFor('deck-context-menu')
+    await click('deck-menu-delete')
+    a.contextMenuClosedOnDeleteClick = await gone('deck-context-menu')
+    a.contextMenuConfirmOpened = await waitFor('dialog')
+    const ctxConfirmBody = (await text('confirm-body')) ?? ''
+    a.contextMenuConfirmBodyOk = ctxConfirmBody.includes('AI JSON Smoke') && ctxConfirmBody.includes('3 карты')
+    await click('confirm-cancel')
+    a.contextMenuCancelClosed = await gone('dialog')
+    a.contextMenuCancelKeptDeck = (await count('deck')) === 6
+    a.contextMenuCancelFocusReturned = await js<boolean>(`document.activeElement === ${aiTileSel}`)
+
+    await dispatchAiContextMenu()
+    await waitFor('deck-context-menu')
+    await click('deck-menu-delete')
+    await waitFor('dialog')
+    await click('confirm-ok')
+    a.contextMenuDeleteDialogClosed = await gone('dialog')
+    a.contextMenuDeletedDeckCount = await until(async () => (await count('deck')) === 5)
+    a.contextMenuDeletedInDb =
+      aiSetDb != null &&
+      (db.prepare('SELECT COUNT(*) AS n FROM sets WHERE id = ?').get(aiSetDb.id) as { n: number }).n === 0 &&
+      (db.prepare('SELECT COUNT(*) AS n FROM cards WHERE set_id = ?').get(aiSetDb.id) as { n: number }).n === 0
 
     // Stage 15 part 1: empty Unsorted hint when all sets live in folders (restore exact DB state afterwards)
     const preAuditSets = (await sets()).data

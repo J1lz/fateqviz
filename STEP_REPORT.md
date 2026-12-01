@@ -1,3 +1,52 @@
+# Этап 16b: полировка импорта от ИИ, контекстное меню удаления наборов и проверка чистого установщика
+
+## Что сделано
+- **Промт для импорта от ИИ (`src/shared/aiImport.ts`, `tests/aiImport.test.ts`)**:
+  - В `RU_PROMPT_BODY` и `EN_PROMPT_BODY` обновлена 2-я строка: теперь промт просит нейросеть сразу выдать готовый к скачиванию файл `.json` (UTF-8) по схеме `fateqviz-set` v1, если она умеет создавать и прикреплять файлы, а иначе вернуть только один блок кода ```` ```json ... ``` ```` без пояснений до и после него.
+  - Сохранены внешние обертки (`«...»\n\n..........\n\n` для RU и `"""..."""\n\n..........\n\n` для EN), схема, правила, отсутствие длинных тире, URL и сторонних брендов.
+  - В `tests/aiImport.test.ts` добавлены проверки наличия инструкции о скачиваемом `.json`-файле для обеих локалей при сохранении запасного варианта с блоком кода.
+- **Увеличенная кнопка «Промт для нейросети» (`src/renderer/features/import/import.css`)**:
+  - Увеличены размеры `.import-ai-btn` (`gap: 6px`, `padding: 5px 13px`, `font: 700 13.5px/1.2 var(--font-body)`), `.import-ai-btn__icon` (`16x16`), `.import-paste-head` (`gap: 6px 8px`) и компактного варианта `.import-source--anki .import-ai-btn` (`padding: 3px 10px`, `font-size: 12.5px`).
+  - Использованы строго токены из `tokens.css` и переход только по `transform` через `var(--dur-fast)`; на `1000x700` и `800x560` горизонтального переполнения нет.
+- **Контекстное меню по ПКМ с удалением набора на главном экране (`src/renderer/locales/en.json`, `src/renderer/locales/ru.json`, `src/renderer/features/sets/DeckCard.tsx`, `src/renderer/features/sets/HomePage.tsx`, `src/renderer/features/sets/sets.css`)**:
+  - Добавлен ключ локализации `setActionsMenu` (`"Set actions"` / `"Действия с набором"`) с сохранением полного паритета ключей EN/RU.
+  - В `DeckCard` добавлены опциональный обработчик `onContextMenu` и атрибут `data-set-id={set.id}`; поведение обычного левого клика (`onOpen`) не изменено.
+  - В `HomePage` реализовано плавающее контекстное меню (`role="menu"`, `data-testid="deck-context-menu"`) с поддержкой ПКМ и клавиатурного вызова (`clientX === 0 && clientY === 0`), синхронным ограничением координат в `useLayoutEffect` (отступы 8 px, `top >= 44px` ниже `TitleBar`), автофокусом пункта удаления (`role="menuitem"`, `type="button"`, `data-testid="deck-menu-delete"`, встроенная SVG-иконка корзины, `--color-error` на плоском `--color-paper`) и закрытием по клику снаружи, `Escape` (с возвратом фокуса на плитку), `resize`, `blur` и `scroll` в capture-фазе.
+  - При нажатии «Удалить» фокус предварительно возвращается на плитку (чтобы `Modal` вернул фокус туда при отмене), меню закрывается и открывается `ConfirmDialog` с `t.confirmDeleteTitle` и `t.confirmDeleteBody`. Подтверждение вызывает `window.fateqviz.db.deleteSet(id)` под защитой `deletingSetBusy`, обновляет списки наборов/папок/счетчиков повторения через `load()` и отображает `ErrorNote` при ошибке.
+  - Стили `.context-menu`, `.context-menu__item`, `.context-menu__item--danger` и `.context-menu__icon` в `sets.css` используют только токены из `tokens.css`.
+- **Автоматические smoke-проверки и чистый установщик (`src/main/smoke.ts`, `tests/smoke.test.ts`, `scripts/smoke-packaged.mjs`)**:
+  - Подтверждена первопричина по п. 4: в исходном коде приложения и миграциях (`src/main/db/migrations.ts`, `src/main/db/connection.ts`), в `dist/win-unpacked/` и внутри `resources/app.asar` отсутствуют любые `.db`/`.sqlite`-файлы и SQL-сиды с примерами карточек; при чистом запуске в пустой папке данных приложение открывается с 0 наборами (`emptyShown === true`). Карточки, которые пользователь видел ранее, находились в существующей локальной папке `%APPDATA%\Fateqviz`, сохраняемой между установками.
+  - В `src/main/smoke.ts` и `tests/smoke.test.ts` добавлены проверки увеличенного размера кнопки `btn-copy-ai-prompt` (`fontSize >= 13`, `height >= 28`) и полный сквозной сценарий контекстного меню на плитке `AI JSON Smoke` (ПКМ у нижнего правого угла -> проверка позиции в окне, `role`, SVG-иконки, текста, отсутствия переполнения -> `Escape` с возвратом фокуса -> «Удалить» -> `ConfirmDialog` с телом про «AI JSON Smoke» и «3 карты» -> Отмена с сохранением 6 плиток и возвратом фокуса -> повторное «Удалить» -> Подтверждение -> 5 плиток и удаление набора и карточек в SQLite).
+  - В `scripts/smoke-packaged.mjs` закреплены проверки отсутствия `.db`/`.sqlite`/`.sqlite3` (и `-wal`/`-shm`) файлов в `dist/win-unpacked/` и `resources/app.asar` и обязательного чистого пустого старта Фазы 1 (`a.scenario?.emptyShown === true`).
+  - Новые npm-зависимости не добавлялись; `package.json`, `package-lock.json`, `THIRD-PARTY-NOTICES.md` и `src/main/db/migrations.ts` не изменялись.
+
+## Результаты тестов и проверок (выполнено)
+- База до изменений (`npm test`, вне песочницы, т.к. в песочнице Electron завершается с кодом `2147483651`): `Test Files 29 passed (29)`, `Tests 355 passed (355)`, `30.12s` (`smoke.test.ts` `29933ms`).
+- `npm run typecheck`: чисто (`0` ошибок).
+- `npm test` три раза подряд после финальных правок (вне песочницы):
+  1. `Test Files 29 passed (29)`, `Tests 355 passed (355)`, `29.98s` (`smoke.test.ts` `29766ms`).
+  2. `Test Files 29 passed (29)`, `Tests 355 passed (355)`, `30.09s` (`smoke.test.ts` `29913ms`).
+  3. `Test Files 29 passed (29)`, `Tests 355 passed (355)`, `30.04s` (`smoke.test.ts` `29854ms`).
+- `npm run smoke:dev` (вне песочницы): `smoke:dev OK {"rootChildren":1,"fateqviz":"object","failedLoads":0,"heading":"Мои наборы","tile":{"title":"Smoke set","count":"4 карты","tiles":1}}`.
+- `npm run dist` (вне песочницы, т.к. в песочнице `electron-builder` завершается с `getaddrinfo ENOTFOUND github.com`): успешно пересобран `dist/Fateqviz-Setup-1.0.0.exe` (`131 210 012` байт).
+- `npm run smoke:packaged` (вне песочницы): `smoke:packaged OK {"installerBytes":131210012,"sqliteNode":"node_modules/better-sqlite3/prebuilds/win32-x64.node","asarEntryCount":231,"dbFilesFound":0,"phase1EmptyStart":true,"phase1FailedLoads":0,"phase2FailedLoads":0,"fontsLoaded":4}`.
+- `npm run screenshots` (вне песочницы): успешно (`failedLoads: 0`, `logo: true`, `tiles: 7`). Визуально проверены `docs/design/screens/stage7-import-preview.png` и `docs/design/screens/stage14-import-anki.png`: увеличенная кнопка «Промт для нейросети» выглядит сбалансированно и четко, без обрезаний и наложений.
+- Аудит чистоты: `0` длинных тире (`\u2014`) во всех измененных файлах, `0` оставшихся процессов `electron`/`node`/`Fateqviz`, коммиты и git-бандлы не создавались, `git status -s` и `git diff --stat` строго в рамках задачи.
+
+## Выполнено и только прочитано
+- Выполнено: снимок `%APPDATA%\Fateqviz` до и после, базовый `npm test`, правки 11 целевых файлов, `npm run typecheck`, целевые unit-тесты (`release`, `aiImport`, `style`), `npm test` x3 подряд, `npm run smoke:dev`, `npm run dist`, `npm run smoke:packaged`, `npm run screenshots` и визуальная проверка `stage7-import-preview.png` / `stage14-import-anki.png`, аудит длинных тире, процессов и `git status -s` / `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/CHECKLIST.md`, `src/renderer/features/sets/ConfirmDialog.tsx`, `src/renderer/features/sets/Modal.tsx`, `src/renderer/features/sets/SetEditor.tsx`, `src/renderer/features/sets/CardRow.tsx`, `src/renderer/styles/tokens.css`, `tests/style.test.ts`, `src/main/db/migrations.ts`, `src/main/db/connection.ts`.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `FILE_COUNT=193`, `LIST_HASH=C2F627F35F06E4435A217A459321E8FFF61B0F8423571744504FCA9D7989A145`, `DB_SHA256=5DB905571094FFDDD4905018F5244A9A34C14107FF6AFA6B3E409B37B70D64B6`.
+- `%APPDATA%\Fateqviz` после: `FILE_COUNT=193`, `LIST_HASH=C2F627F35F06E4435A217A459321E8FFF61B0F8423571744504FCA9D7989A145`, `DB_SHA256=5DB905571094FFDDD4905018F5244A9A34C14107FF6AFA6B3E409B37B70D64B6`.
+- Полностью идентичны.
+
+## Что осталось для ручной проверки
+- Проверить вживую в `dist/Fateqviz-Setup-1.0.0.exe` (или `npm run dev`) новый текст промта с нейросетью, удобство клика по кнопке «Промт для нейросети» и контекстное меню удаления набора по ПКМ на плитке (`to verify by the user`).
+
+---
+
 # Этап 16a: замена иконки приложения, установщика и заголовка окна
 
 ## Что сделано

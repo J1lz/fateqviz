@@ -1,4 +1,4 @@
-import type { CSSProperties } from 'react'
+import type { CSSProperties, MouseEvent } from 'react'
 import type { SetWithCount } from '../../../shared/dbTypes'
 import { cardCountLabel } from '../../../shared/plural'
 import { useI18n } from '../../i18n'
@@ -8,7 +8,17 @@ const STAGGER_CAP = 8
 // Playing-card tile: cream face, thick outer outline, thin inset frame (double outline).
 // Texture lives only in the two decorative zones (thin top band, lower halftone zone).
 // Text sits only on flat paper: the title area and the count pill.
-export function DeckCard({ set, index, onOpen }: { set: SetWithCount; index: number; onOpen: () => void }) {
+export function DeckCard({
+  set,
+  index,
+  onOpen,
+  onContextMenu
+}: {
+  set: SetWithCount
+  index: number
+  onOpen: () => void
+  onContextMenu?: (e: MouseEvent<HTMLButtonElement>) => void
+}) {
   const { lang } = useI18n()
   const stagger = index < STAGGER_CAP
   const style = stagger ? ({ '--stagger-i': index } as CSSProperties) : undefined
@@ -18,7 +28,9 @@ export function DeckCard({ set, index, onOpen }: { set: SetWithCount; index: num
       className={`deck deck--t${index % 6}${stagger ? ' deck--stagger' : ''}`}
       style={style}
       data-testid="deck"
+      data-set-id={set.id}
       onClick={onOpen}
+      onContextMenu={onContextMenu}
     >
       <span className="deck__inner">
         <span className="deck__zone deck__zone--top" aria-hidden="true" />

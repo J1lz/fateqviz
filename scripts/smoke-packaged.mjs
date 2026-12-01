@@ -146,6 +146,8 @@ async function main() {
   const distUnpackedFiles = walkFiles(unpackedDir)
   const refHitsInDir = distUnpackedFiles.filter((f) => /ref-variant-a|icon-source/i.test(f.rel))
   assert(refHitsInDir.length === 0, `Forbidden asset found in win-unpacked: ${JSON.stringify(refHitsInDir)}`)
+  const dbHitsInDir = distUnpackedFiles.filter((f) => /\.(?:db|sqlite|sqlite3)(?:-wal|-shm)?$/i.test(f.rel))
+  assert(dbHitsInDir.length === 0, `Unexpected database file found in win-unpacked: ${JSON.stringify(dbHitsInDir)}`)
 
   const asarPath = join(unpackedDir, 'resources', 'app.asar')
   assert(existsSync(asarPath), `Missing ${asarPath}`)
@@ -160,6 +162,8 @@ async function main() {
       e === 'AGENTS.md'
   )
   assert(forbiddenAsar.length === 0, `Forbidden entries inside app.asar: ${JSON.stringify(forbiddenAsar)}`)
+  const dbHitsInAsar = asarEntries.filter((e) => /\.(?:db|sqlite|sqlite3)(?:-wal|-shm)?$/i.test(e))
+  assert(dbHitsInAsar.length === 0, `Unexpected database file inside app.asar: ${JSON.stringify(dbHitsInAsar)}`)
   assert(asarEntries.includes('out/main/index.js'), 'Missing out/main/index.js in app.asar')
   assert(asarEntries.includes('out/renderer/index.html'), 'Missing out/renderer/index.html in app.asar')
   assert(
@@ -180,6 +184,7 @@ async function main() {
     assert(a.userData === dataDir, `Phase 1 userData mismatch: ${a.userData}`)
     assert(Array.isArray(a.fonts) && a.fonts.length === 4 && a.fonts.every((f) => f.n > 0 && f.ok === true), 'Phase 1 bundled fonts check failed')
     assert(Array.isArray(a.blockedBeforeProbes) && a.blockedBeforeProbes.length === 0, `Phase 1 blockedBeforeProbes: ${JSON.stringify(a.blockedBeforeProbes)}`)
+    assert(a.scenario?.emptyShown === true, 'Phase 1 did not start empty (0 sets) on a fresh clean data folder')
     assert(a.pageFetchRejected === true && a.pageImageBlocked === true && a.windowOpenDenied === true, 'Phase 1 offline probes failed')
     assert(JSON.stringify(a.scenario?.afterAdd) === '["T1","T2","T3","T4","T5"]', 'Phase 1 CRUD afterAdd failed')
     assert(a.scenario?.editStored === true && a.scenario?.afterDelete === true && a.scenario?.afterMoves === true, 'Phase 1 CRUD edit/delete/move failed')
@@ -204,6 +209,8 @@ async function main() {
           installerBytes: installerSize,
           sqliteNode: sqliteNode.rel,
           asarEntryCount: asarEntries.length,
+          dbFilesFound: dbHitsInDir.length + dbHitsInAsar.length,
+          phase1EmptyStart: a.scenario?.emptyShown === true,
           phase1FailedLoads: a.failedLoads,
           phase2FailedLoads: b.failedLoads,
           fontsLoaded: a.fonts.length

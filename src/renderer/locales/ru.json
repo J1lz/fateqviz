@@ -15,6 +15,7 @@
   "cancel": "Отмена",
   "back": "Назад к наборам",
   "deleteSet": "Удалить набор",
+  "setActionsMenu": "Действия с набором",
   "delete": "Удалить",
   "confirmDeleteTitle": "Удалить набор?",
   "confirmDeleteBody": "Набор «{title}» и его карточки ({count}) будут удалены безвозвратно.",
