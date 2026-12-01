@@ -11,5 +11,7 @@ import './styles/tokens.css'
 import './styles/global.css'
 import './styles/motion.css'
 import { App } from './App'
+import { initPlatform } from './platform'
 
+initPlatform()
 createRoot(document.getElementById('root')!).render(<App />)

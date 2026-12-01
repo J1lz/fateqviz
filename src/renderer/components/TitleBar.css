@@ -4,6 +4,12 @@
   background: var(--color-paper); border-bottom: var(--border-frame);
   -webkit-app-region: drag; user-select: none;
 }
+.titlebar--android {
+  -webkit-app-region: auto;
+  height: auto;
+  min-height: calc(40px + env(safe-area-inset-top, 0px));
+  padding-top: env(safe-area-inset-top, 0px);
+}
 .titlebar__title {
   display: flex; align-items: center; gap: 8px;
   font-family: var(--font-display); text-transform: uppercase; letter-spacing: 0.08em; font-size: 16px;

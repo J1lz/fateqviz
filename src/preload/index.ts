@@ -48,6 +48,7 @@ const media: MediaApi = {
 }
 
 contextBridge.exposeInMainWorld('fateqviz', {
+  platform: 'desktop',
   db,
   backup,
   media,

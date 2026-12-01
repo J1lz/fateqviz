@@ -15,9 +15,10 @@ import { MatchPage } from './features/study/MatchPage'
 import { ReviewPage } from './features/study/ReviewPage'
 import { TestPage } from './features/study/TestPage'
 import { I18nProvider } from './i18n'
+import { dispatchBack, minimizeAndroidApp, registerAndroidBackButton } from './platform'
 import { langOf, STRINGS } from './strings'
 
-type View =
+export type View =
   | { kind: 'home' }
   | { kind: 'import'; folderId: number | null }
   | { kind: 'editor'; id: number }
@@ -28,6 +29,25 @@ type View =
   | { kind: 'match'; id: number }
   | { kind: 'stats'; setId: number | null; returnTo: 'home' | 'editor' }
   | { kind: 'settings' }
+
+export function backViewOf(view: View): View | null {
+  switch (view.kind) {
+    case 'home':
+      return null
+    case 'settings':
+    case 'import':
+    case 'editor':
+      return { kind: 'home' }
+    case 'flashcards':
+    case 'learn':
+    case 'test':
+    case 'match':
+      return { kind: 'editor', id: view.id }
+    case 'review':
+    case 'stats':
+      return view.returnTo === 'editor' && view.setId !== null ? { kind: 'editor', id: view.setId } : { kind: 'home' }
+  }
+}
 
 function getFallbackLang() {
   return langOf(typeof navigator === 'undefined' ? 'en' : navigator.language)
@@ -43,6 +63,18 @@ export function App() {
   const settingsQueue = useRef<Promise<unknown>>(Promise.resolve())
   const settingsRef = useRef(settings)
   settingsRef.current = settings
+  const viewRef = useRef(view)
+  viewRef.current = view
+
+  useEffect(() => {
+    return registerAndroidBackButton(() => {
+      dispatchBack(() => {
+        const prev = backViewOf(viewRef.current)
+        if (prev) setView(prev)
+        else minimizeAndroidApp()
+      })
+    })
+  }, [])
 
   useLayoutEffect(() => {
     document.documentElement.dataset.theme = settings.theme

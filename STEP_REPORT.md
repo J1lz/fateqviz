@@ -1,3 +1,57 @@
+# Этап A1: Абстракция платформы, строгий офлайн Android, Android TitleBar и обработка Back
+
+## Что сделано
+- **Строгий офлайн-манифест Android (`android/app/src/main/AndroidManifest.xml`)**:
+  - Удалено `<uses-permission android:name="android.permission.INTERNET" />` (добавлен комментарий `Offline-only app: no network permissions`). Ни одна зависимость не возвращает `INTERNET` при слиянии манифеста, поэтому `tools:node="remove"` не потребовался.
+- **Типизированный контракт платформы (`src/renderer/global.d.ts`, `src/preload/index.ts`)**:
+  - В `src/renderer/global.d.ts` добавлены `export type AppPlatform = 'desktop' | 'android'` и поле `platform: AppPlatform` в `FateqvizApi`.
+  - В `src/preload/index.ts` в `contextBridge.exposeInMainWorld('fateqviz', ...)` добавлено `platform: 'desktop'` без изменения IPC-каналов и границ безопасности.
+- **Инициализация платформы и стек Back (`src/renderer/platform.ts`, `src/renderer/main.tsx`)**:
+  - Создан модуль `src/renderer/platform.ts` на базе уже установленных `@capacitor/core` и `@capacitor/app` (без новых npm-пакетов).
+  - Реализованы `getPlatform()`, `isAndroidPlatform()`, `initPlatform()` (вызывается в `src/renderer/main.tsx` до `createRoot(...).render(<App />)`): выставляет `document.documentElement.dataset.platform`, сохраняет существующий Electron `window.fateqviz`, оставляет `window.fateqviz` неопределенным при отсутствии preload на desktop и устанавливает безопасный временный bootstrap-shim с `platform: 'android'` и небросающими заглушками (`{ ok: false, error: 'Android storage is not initialized yet' }`) на нативном Android до этапа A2.
+  - Реализованы детерминированный LIFO-стек оверлеев (`pushBackHandler`, `dispatchBack`, `clearBackHandlers`), безопасная подписка `registerAndroidBackButton` с защитой от гонки асинхронного снятия `PluginListenerHandle` и `minimizeAndroidApp()`.
+- **Android-безопасный `TitleBar` (`src/renderer/components/TitleBar.tsx`, `src/renderer/components/TitleBar.css`)**:
+  - Добавлен опциональный проп `platform?: AppPlatform` (по умолчанию `getPlatform()`).
+  - На `'desktop'` сохранены исходная разметка, двойной клик, подписка на `isMaximized`/`onMaximizeChange` и поведение при отсутствующем preload; обработчики кнопок окна обернуты в `() => api.minimize()` / `() => api.toggleMaximize()` / `() => api.close()`, чтобы не передавать React `SyntheticEvent` через Electron `contextBridge` (после импорта `@capacitor/core` на `window` появляется `Proxy` плагинов, и прямое клонирование `event.view` приводило к `Uncaught Error: An object could not be cloned.`).
+  - На `'android'` рендерится `<header className="titlebar titlebar--android" data-testid="titlebar" data-platform="android">` с логотипом, названием и звездой без `.titlebar__buttons`, без десктопных кнопок, без `onDoubleClick` и без подписок окна.
+  - В `TitleBar.css` добавлен `.titlebar--android` (`-webkit-app-region: auto`, `height: auto`, `min-height: calc(40px + env(safe-area-inset-top, 0px))`, `padding-top: env(safe-area-inset-top, 0px)`).
+- **Интеграция кнопки/жеста Back (`src/renderer/features/sets/Modal.tsx`, `src/renderer/features/sets/HomePage.tsx`, `src/renderer/App.tsx`)**:
+  - `Modal.tsx`: при монтировании регистрирует `() => cancel.current()` через `pushBackHandler` и снимает при размонтировании (вложенные диалоги закрываются сверху вниз).
+  - `HomePage.tsx`: при открытом `contextMenu` регистрирует обработчик Back, закрывающий меню с возвратом фокуса на `contextMenu.trigger`, если элемент подключен к DOM.
+  - `App.tsx`: экспортированы `type View` и чистая функция `backViewOf(view: View): View | null` для всех 10 видов экранов (`home`, `settings`, `import`, `editor`, `flashcards`, `learn`, `test`, `match`, `review`, `stats`); подключен `registerAndroidBackButton`, который сначала вызывает `dispatchBack`, затем переходит на `backViewOf(viewRef.current)` или сворачивает приложение через `minimizeAndroidApp()`. Клавиатурный `Escape` на desktop не изменен.
+- **Автотесты (`tests/platform.test.tsx`)**:
+  - Добавлено `23` unit-теста: проверка `AndroidManifest.xml` и `src/preload/index.ts`, SSR-рендеринг `<TitleBar />` для `'desktop'` и `'android'`, `initPlatform` + Android bootstrap-shim, `registerAndroidBackButton` (включая раннее размонтирование) и `minimizeAndroidApp`, LIFO-стек Back и все `14` сценариев `backViewOf` по 10 видам `View`.
+- **Границы объема**: `package.json`, `package-lock.json`, `docs/LICENSES.md`, `THIRD-PARTY-NOTICES.md` и `src/renderer/index.html` не изменялись.
+
+## Результаты тестов и проверок (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 30 passed (30)`, `Tests 363 passed (363)`, `30.05s` (`smoke.test.ts` `29877ms`).
+- `npm run typecheck`: чисто (`0` ошибок).
+- `npm run android:sync` (вне песочницы): чисто (`0` ошибок, `Sync finished in 0.058s`, обнаружен `@capacitor/app@9.0.2`).
+- Сборка debug APK в `android/` (`JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'`, `ANDROID_HOME='%LOCALAPPDATA%\Android\Sdk'`, `.\gradlew.bat assembleDebug --no-daemon`, вне песочницы): `BUILD SUCCESSFUL in 6s` (`90 actionable tasks: 3 executed, 87 up-to-date`), код `0`. Файл `android/app/build/outputs/apk/debug/app-debug.apk`: `5,134,241` байт, `SHA-256 = D16F5A66F42A1C95980CED76CB77C31A143252FE0B6C391920238410254FCB35`.
+- Проверка итогового манифеста (`android/app/build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml`): `android.permission.INTERNET` полностью отсутствует; присутствует только внутреннее подписываемое разрешение AndroidX `com.fateqviz.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`.
+- Точный вывод `C:\Users\User\AppData\Local\Android\Sdk\build-tools\36.0.0\aapt2.exe dump permissions android\app\build\outputs\apk\debug\app-debug.apk`:
+  - `package: com.fateqviz.app`
+  - `permission: com.fateqviz.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
+  - `uses-permission: name='com.fateqviz.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'`
+- Целевой прогон `npx vitest run tests/platform.test.tsx tests/androidScaffold.test.ts tests/safety.test.ts tests/style.test.ts`: `Test Files 4 passed (4)`, `Tests 94 passed (94)`, `417ms`.
+- Полный Windows `npm test` три раза подряд после финальных правок (вне песочницы, в `smoke.test.ts` `blockedBeforeProbes: []`):
+  1. `Test Files 31 passed (31)`, `Tests 386 passed (386)`, `29.94s` (`smoke.test.ts` `29767ms`).
+  2. `Test Files 31 passed (31)`, `Tests 386 passed (386)`, `30.21s` (`smoke.test.ts` `30031ms`).
+  3. `Test Files 31 passed (31)`, `Tests 386 passed (386)`, `29.99s` (`smoke.test.ts` `29806ms`).
+- Аудит чистоты: `0` длинных тире (`\u2014`) во всех новых и измененных файлах, `0` сырых hex в CSS, `0` запрещенных брендов, `0` сетевых вызовов в `src/`, `0` оставшихся процессов `electron`/`node`/`java` этого проекта; коммиты и git-бандлы не создавались.
+
+## Выполнено и только прочитано
+- Выполнено: снимок `%APPDATA%\Fateqviz` до и после, базовый `npm test`, правки `android/app/src/main/AndroidManifest.xml`, `src/renderer/global.d.ts`, `src/preload/index.ts`, `src/renderer/main.tsx`, `src/renderer/components/TitleBar.tsx`, `src/renderer/components/TitleBar.css`, `src/renderer/features/sets/Modal.tsx`, `src/renderer/features/sets/HomePage.tsx`, `src/renderer/App.tsx`, `docs/CHECKLIST.md`, `STEP_REPORT.md`, создание `src/renderer/platform.ts` и `tests/platform.test.tsx`, `npm run typecheck`, `npm run android:sync`, `.\gradlew.bat assembleDebug --no-daemon`, проверка объединенного манифеста и `aapt2 dump permissions`, целевой `vitest`, `npm test` x3 подряд, аудит длинных тире, процессов и `git status -s` / `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/ANDROID-PLAN.md`, `src/shared/dbTypes.ts`, `src/main/index.ts`, `src/main/smoke.ts`, `tsconfig.json`, `electron.vite.config.ts`, `vite.android.config.ts`, `package.json`, `android/app/src/main/java/com/fateqviz/app/MainActivity.java`, `node_modules/@capacitor/core/*`, `node_modules/@capacitor/app/*`, `node_modules/@capacitor/android/capacitor/src/main/AndroidManifest.xml`, `tests/style.test.ts`, `tests/safety.test.ts`, `tests/androidScaffold.test.ts`, `tests/errorBoundary.test.tsx`.
+- Не проверялось: ручная установка `android/app/build/outputs/apk/debug/app-debug.apk` на Android-эмулятор или физический телефон и визуальная/жестовая проверка Android `TitleBar` и системной кнопки Back (проверяется пользователем вручную).
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `COUNT=79`, `LISTING_SHA256=da0d9a971c80cc4561e71a6e1239e66a09dd14aa6be750b54d96a6df17f5d087`, `DB_SHA256=aac6fa597119034eb2e21f96399f114433699dda05d2dbf4a6296e9a3c0c83fa`.
+- `%APPDATA%\Fateqviz` после: `COUNT=79`, `LISTING_SHA256=da0d9a971c80cc4561e71a6e1239e66a09dd14aa6be750b54d96a6df17f5d087`, `DB_SHA256=aac6fa597119034eb2e21f96399f114433699dda05d2dbf4a6296e9a3c0c83fa`.
+- Полностью идентичны.
+
+---
+
 # Этап A0: Каркас Capacitor и веб-сборка для Android
 
 ## Что сделано

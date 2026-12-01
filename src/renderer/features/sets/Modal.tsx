@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { useI18n } from '../../i18n'
+import { pushBackHandler } from '../../platform'
 
 const FOCUSABLE = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), [href], [tabindex]:not([tabindex="-1"])'
 
@@ -34,8 +35,10 @@ export function Modal({ title, onCancel, children }: { title: string; onCancel: 
         }
       }
     }
+    const popBack = pushBackHandler(() => cancel.current())
     document.addEventListener('keydown', onKey)
     return () => {
+      popBack()
       document.removeEventListener('keydown', onKey)
       if (opener?.isConnected) opener.focus()
     }

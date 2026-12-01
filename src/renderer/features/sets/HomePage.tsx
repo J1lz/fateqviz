@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEv
 import type { DueSummary, Folder, SetWithCount } from '../../../shared/dbTypes'
 import { cardCountLabel, setCountLabel } from '../../../shared/plural'
 import { useI18n } from '../../i18n'
+import { pushBackHandler } from '../../platform'
 import { ConfirmDialog } from './ConfirmDialog'
 import { DeckCard } from './DeckCard'
 import { callApi, mapError } from './draft'
@@ -121,6 +122,12 @@ export function HomePage({
     if (!contextMenu) return
     menuDeleteRef.current?.focus()
     const close = () => setContextMenu(null)
+    const closeWithFocus = () => {
+      const trigger = contextMenu.trigger
+      setContextMenu(null)
+      if (trigger?.isConnected) trigger.focus()
+    }
+    const popBack = pushBackHandler(closeWithFocus)
     const onMouseDown = (e: MouseEvent) => {
       if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) return
       close()
@@ -128,9 +135,7 @@ export function HomePage({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault()
-        const trigger = contextMenu.trigger
-        setContextMenu(null)
-        if (trigger?.isConnected) trigger.focus()
+        closeWithFocus()
       }
     }
     const onScroll = () => close()
@@ -142,6 +147,7 @@ export function HomePage({
     window.addEventListener('blur', onBlur)
     window.addEventListener('scroll', onScroll, true)
     return () => {
+      popBack()
       document.removeEventListener('mousedown', onMouseDown)
       document.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('resize', onResize)

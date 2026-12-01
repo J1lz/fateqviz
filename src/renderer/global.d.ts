@@ -1,6 +1,9 @@
 import type { BackupApi, DbApi, MediaApi, Result } from '../shared/dbTypes'
 
+export type AppPlatform = 'desktop' | 'android'
+
 export interface FateqvizApi {
+  platform: AppPlatform
   db: DbApi
   backup: BackupApi
   media: MediaApi
