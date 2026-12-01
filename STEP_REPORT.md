@@ -1,3 +1,73 @@
+# Обновление README.md для GitHub-витрины (Fateqviz 1.0.0)
+
+## Что сделано
+- **`README.md`**:
+  - Оформлена шапка репозитория для GitHub: оригинальная иконка `assets/icon-256.png` (`72x72`), заголовок `Fateqviz`, краткое описание в одну строку, прямая ссылка на скачивание [`Fateqviz-Setup-1.0.0.exe`](https://github.com/J1lz/fateqviz/releases/latest) и быстрые якорные ссылки по разделам.
+  - Вверху добавлен дружелюбный раздел **Русский** (что такое Fateqviz 1.0.0, ключевые возможности, строгий офлайн-режим, установка `Fateqviz-Setup-1.0.0.exe` с примечанием о Windows SmartScreen, а также поведение при удалении и сохранении `%APPDATA%\Fateqviz`).
+  - Добавлена галерея **Screenshots** (таблица 2x2) с 4 локальными скриншотами из `docs/design/screens/` (`stage2-home.png`, `stage4-flashcard-front.png`, `stage7-import-preview.png`, `stage13-home-dark.png`) с относительными путями и описательными `alt`-текстами; `docs/design/ref-variant-a.jpg` не упоминается и не встраивается.
+  - Сохранены и оформлены со ссылками полные английские разделы: **Features (1.0.0)**, **Strict offline guarantee**, **Windows installer (Fateqviz-Setup-1.0.0.exe)** (включая SmartScreen), **Data folder** (`%APPDATA%\Fateqviz`), **Development and build commands** (с точным комментарием `npm run icon` про `assets/icon-source.png`, `assets/icon-256.png` и `assets/icon-64.png`) и **License and notices** (`LICENSE`, `THIRD-PARTY-NOTICES.md`, `docs/LICENSES.md`, `CHANGELOG.md`, `docs/FORMAT.md`, `docs/NAME-CHECK.md`, `docs/PLAN.md`).
+  - Строка `AI agents: read AGENTS.md first.` перенесена из верхней шапки в раздел `Development and build commands`.
+- **`tests/release.test.ts`**:
+  - Добавлен 8-й тест: проверяет, что `README.md` не упоминает `ref-variant-a`, содержит относительные ссылки на `assets/icon-256.png` и минимум 4 скриншота из `docs/design/screens/`, и что все относительные изображения и ссылки на документы в `README.md` реально существуют на диске.
+- Исходный код приложения, `package.json`, `package-lock.json`, `THIRD-PARTY-NOTICES.md`, `src/main/db/migrations.ts`, `docs/NAME-CHECK.md` и `CHANGELOG.md` не изменялись.
+
+## Результаты тестов и проверок (выполнено)
+- База до изменений (`npm test`, вне песочницы, т.к. в песочнице Electron завершается с кодом `2147483651`): `Test Files 29 passed (29)`, `Tests 355 passed (355)`, `30.03s` (`smoke.test.ts` `29862ms`).
+- `npm run typecheck`: чисто (`0` ошибок).
+- Целевой прогон `npx vitest run tests/release.test.ts tests/identity.test.ts`: `Test Files 2 passed (2)`, `Tests 14 passed (14)` (`release.test.ts`: `8`, `identity.test.ts`: `6`).
+- `npm test` три раза подряд после финальных правок (вне песочницы):
+  1. `Test Files 29 passed (29)`, `Tests 356 passed (356)`, `30.22s` (`smoke.test.ts` `30048ms`).
+  2. `Test Files 29 passed (29)`, `Tests 356 passed (356)`, `30.44s` (`smoke.test.ts` `30255ms`).
+  3. `Test Files 29 passed (29)`, `Tests 356 passed (356)`, `30.24s` (`smoke.test.ts` `30063ms`).
+- Аудит чистоты: `0` длинных тире (`\u2014`) во всех измененных файлах, `0` запрещенных брендов, `0` оставшихся процессов `electron`/`node` этого проекта, коммиты и git-бандлы не создавались.
+
+## Выполнено и только прочитано
+- Выполнено: снимок `%APPDATA%\Fateqviz` до и после, базовый `npm test`, визуальный осмотр 4 скриншотов (`stage2-home.png`, `stage4-flashcard-front.png`, `stage7-import-preview.png`, `stage13-home-dark.png`), правки `README.md`, `tests/release.test.ts`, `STEP_REPORT.md` и `docs/CHECKLIST.md`, `npm run typecheck`, `npx vitest run tests/release.test.ts tests/identity.test.ts`, `npm test` x3 подряд, проверка длинных тире, процессов и `git status -s` / `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `tests/identity.test.ts`, `tests/agents.test.ts`.
+- Не проверялось: предпросмотр рендеринга `README.md` непосредственно на сайте GitHub (проверяется пользователем после публикации).
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `FILE_COUNT=81`, `LIST_HASH=4FE95AB218FBB716D98FA38F9552450885B3B82A26E4C39ABC5748976396FBB2`, `DB_SHA256=AAC6FA597119034EB2E21F96399F114433699DDA05D2DBF4A6296E9A3C0C83FA` (в начале сессии `fateqviz.db` была открыта внешним установленным процессом Fateqviz, поэтому в папке присутствовали 2 временных WAL-файла и хеш снимался в режиме `FileShare.ReadWrite`).
+- `%APPDATA%\Fateqviz` после: `FILE_COUNT=79`, `LIST_HASH=B94FA1321D845476202BE9BAA3C887E1BD6A585E3553A322978998C6F856748A`, `DB_SHA256=AAC6FA597119034EB2E21F96399F114433699DDA05D2DBF4A6296E9A3C0C83FA` (после закрытия пользователем установленного приложения 2 временных WAL-файла исчезли; `fateqviz.db` осталась побайтно идентичной, все запуски тестов выполнялись во временной `FATEQVIZ_DATA_DIR`).
+
+---
+
+# Синхронизация релизной документации (после этапов 16a и 16b)
+
+## Что сделано
+- **`README.md`**:
+  - Исправлен комментарий к команде `npm run icon`: теперь указана генерация `assets/icon.ico`, `assets/icon-256.png` и `assets/icon-64.png` из `assets/icon-source.png` (или `.jpg`) вместо `assets/logo.svg`.
+  - В списке возможностей добавлено упоминание удаления набора через ПКМ на плитке с подтверждением, а в описании импорта от ИИ уточнена поддержка скачиваемого `.json`-файла или вставленного JSON.
+  - Сохранены все обязательные элементы (`1.0.0`, предупреждение `SmartScreen`, `%APPDATA%\Fateqviz`, `THIRD-PARTY-NOTICES.md`, нейтральные формулировки без сторонних брендов и без длинных тире).
+- **`CHANGELOG.md`**:
+  - Обновлен раздел `1.0.0` (`Stages 16, 16a, and 16b`): описан актуальный конвейер пользовательской иконки (`assets/icon-source.png`/`.jpg` -> `assets/icon.ico`, `assets/icon-256.png`, `assets/icon-64.png`, иконка заголовка и окна в runtime, исключение `assets/icon-source.*` из сборки).
+  - Добавлены краткие пункты по полировке этапа 16b (приоритет скачиваемого `.json`-файла в RU/EN промтах для ИИ с запасным блоком кода, увеличенная кнопка промта, контекстное меню ПКМ на плитке набора с подтвержденным удалением, а также проверка отсутствия `.db`/`.sqlite` и пустого первого старта в `npm run smoke:packaged`).
+- **`tests/release.test.ts`**:
+  - Добавлены проверки, гарантирующие, что `README.md` и `CHANGELOG.md` не утверждают генерацию `assets/icon.ico` из `assets/logo.svg`, и упоминают `assets/icon-source.png`, `assets/icon-256.png` и `assets/icon-64.png`.
+- Исходный код приложения, `package.json`, `package-lock.json`, `THIRD-PARTY-NOTICES.md`, `src/main/db/migrations.ts` и `docs/NAME-CHECK.md` не изменялись; пересборка установщика, иконок и скриншотов не выполнялась.
+
+## Результаты тестов и проверок (выполнено)
+- База до изменений (`npm test`, вне песочницы, т.к. в песочнице Electron завершается с кодом `2147483651`): `Test Files 29 passed (29)`, `Tests 355 passed (355)`, `30.03s` (`smoke.test.ts` `29855ms`).
+- `npm run typecheck`: чисто (`0` ошибок).
+- Целевой прогон `npx vitest run tests/release.test.ts`: `Test Files 1 passed (1)`, `Tests 7 passed (7)`.
+- `npm test` три раза подряд после правок (вне песочницы):
+  1. `Test Files 29 passed (29)`, `Tests 355 passed (355)`, `30.16s` (`smoke.test.ts` `29967ms`).
+  2. `Test Files 29 passed (29)`, `Tests 355 passed (355)`, `30.33s` (`smoke.test.ts` `30159ms`).
+  3. `Test Files 29 passed (29)`, `Tests 355 passed (355)`, `30.19s` (`smoke.test.ts` `30019ms`).
+- Аудит чистоты: `0` длинных тире (`\u2014`) во всех измененных файлах, `0` оставшихся процессов `electron`/`node`/`Fateqviz` проекта, коммиты и git-бандлы не создавались, `git status -s` и `git diff --stat` строго в рамках задачи.
+
+## Выполнено и только прочитано
+- Выполнено: снимок `%APPDATA%\Fateqviz` до и после, базовый `npm test`, правки `README.md`, `CHANGELOG.md`, `tests/release.test.ts`, `STEP_REPORT.md` и `docs/CHECKLIST.md`, `npm run typecheck`, `npx vitest run tests/release.test.ts`, `npm test` x3 подряд, проверка длинных тире, процессов и `git status -s` / `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md` (включая раздел 3 и юридический чек-лист).
+- Не проверялось: повторная сборка NSIS-установщика (`npm run dist`) и `npm run smoke:packaged` не запускались, так как исходники приложения и сборка не менялись.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `FILE_COUNT=71`, `LIST_HASH=E8E0A4904EC156C48F7B3F190BD034C134DD75CEDCD3901469BA07357D04ED67`, `DB_SHA256=AAC6FA597119034EB2E21F96399F114433699DDA05D2DBF4A6296E9A3C0C83FA`.
+- `%APPDATA%\Fateqviz` после: `FILE_COUNT=71`, `LIST_HASH=E8E0A4904EC156C48F7B3F190BD034C134DD75CEDCD3901469BA07357D04ED67`, `DB_SHA256=AAC6FA597119034EB2E21F96399F114433699DDA05D2DBF4A6296E9A3C0C83FA`.
+- Полностью идентичны.
+
+---
+
 # Этап 16b: полировка импорта от ИИ, контекстное меню удаления наборов и проверка чистого установщика
 
 ## Что сделано

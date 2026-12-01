@@ -4,11 +4,12 @@ All notable changes to Fateqviz are documented in this file.
 
 ## 1.0.0 (2026-12-01)
 
-Release milestone (Stage 16).
+Release milestone (Stages 16, 16a, and 16b).
 
 - **Windows installer:** Configured per-user NSIS installer (`electron-builder.yml`, `build/installer.nsh`) producing `dist/Fateqviz-Setup-1.0.0.exe` with Desktop/Start Menu shortcuts, no elevation required, unpacked native `better-sqlite3` prebuild, and an interactive uninstall prompt that keeps `%APPDATA%\Fateqviz` by default.
-- **Application icon:** Added deterministic multi-size Windows icon generator (`scripts/make-icon.mjs`) producing `assets/icon.ico` (16, 32, 48, 64, 128, 256 px) from `assets/logo.svg`.
-- **Packaged verification:** Added `scripts/smoke-packaged.mjs` (`npm run smoke:packaged`) to verify unpacked `Fateqviz.exe`, legal files (`THIRD-PARTY-NOTICES.md`, `LICENSE.fateqviz.txt`, `LICENSE.electron.txt`, `LICENSES.chromium.html`), unpacked SQLite addon, exclusion of design reference assets, and multi-launch SQLite persistence in a temp directory.
+- **Custom application icon:** Added deterministic multi-size icon pipeline (`scripts/make-icon.mjs`, `npm run icon`) reading `assets/icon-source.png` (or `.jpg`) to generate `assets/icon.ico` (16, 32, 48, 64, 128, 256 px for executables and NSIS installer/header), `assets/icon-256.png` (runtime Electron window icon), and `assets/icon-64.png` (custom title bar icon), while excluding `assets/icon-source.*` from packaged builds.
+- **Release polish (Stage 16b):** Updated RU/EN AI import prompts to prioritize a ready-to-download `.json` file (with single fenced JSON block fallback), enlarged the AI prompt button, and added a right-click context menu on home deck tiles with a confirmed Delete action.
+- **Packaged verification:** Added `scripts/smoke-packaged.mjs` (`npm run smoke:packaged`) to verify unpacked `Fateqviz.exe`, legal files (`THIRD-PARTY-NOTICES.md`, `LICENSE.fateqviz.txt`, `LICENSE.electron.txt`, `LICENSES.chromium.html`), unpacked SQLite addon, exclusion of design reference and icon-source assets, zero bundled `.db`/`.sqlite` files with an empty first start, and multi-launch SQLite persistence in a temp directory.
 - **Licensing and documentation:** Completed `license-checker-rseidelsohn` audit in `docs/LICENSES.md`, regenerated `THIRD-PARTY-NOTICES.md`, updated `README.md` (including the unsigned-build Windows SmartScreen note), and added `CHANGELOG.md`.
 
 ## 0.2.0 (2026-12-01)

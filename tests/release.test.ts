@@ -134,11 +134,16 @@ describe('Stage 16 release configuration and metadata', () => {
   it('README.md and CHANGELOG.md reflect 1.0.0 with SmartScreen note, data path, notices, and clean prose', () => {
     const readme = read('README.md')
     const changelog = read('CHANGELOG.md')
+    const staleSvgIconClaim = /(?:icon\.ico[\s\S]{0,120}logo\.svg|logo\.svg[\s\S]{0,120}icon\.ico)/i
 
     expect(readme).toContain('1.0.0')
     expect(readme).toContain('SmartScreen')
     expect(readme).toContain('%APPDATA%\\Fateqviz')
     expect(readme).toContain('THIRD-PARTY-NOTICES.md')
+    expect(readme).toContain('assets/icon-source.png')
+    expect(readme).toContain('assets/icon-256.png')
+    expect(readme).toContain('assets/icon-64.png')
+    expect(readme).not.toMatch(staleSvgIconClaim)
     expect(readme).not.toContain('Current stage: 3')
     expect(readme).not.toContain('\u2014')
     expect(readme.toLowerCase()).not.toContain(forbiddenBrand)
@@ -148,7 +153,40 @@ describe('Stage 16 release configuration and metadata', () => {
     expect(changelog).toContain('0.1.0')
     expect(changelog).toContain('%APPDATA%\\Fateqviz')
     expect(changelog).toContain('THIRD-PARTY-NOTICES.md')
+    expect(changelog).toContain('assets/icon-source.png')
+    expect(changelog).toContain('assets/icon-256.png')
+    expect(changelog).toContain('assets/icon-64.png')
+    expect(changelog).not.toMatch(staleSvgIconClaim)
     expect(changelog).not.toContain('\u2014')
     expect(changelog.toLowerCase()).not.toContain(forbiddenBrand)
+  })
+
+  it('README.md relative image references exist on disk and never reference ref-variant-a', () => {
+    const readme = read('README.md')
+    expect(readme.toLowerCase()).not.toContain('ref-variant-a')
+
+    const mdImages = [...readme.matchAll(/!\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)].map((m) => m[1])
+    const htmlImages = [...readme.matchAll(/<img\b[^>]*\bsrc=["']([^"']+)["']/gi)].map((m) => m[1])
+    const relativeImages = [...mdImages, ...htmlImages].filter((src) => !/^(?:https?:|data:)/i.test(src))
+
+    expect(relativeImages.length).toBeGreaterThanOrEqual(5)
+    expect(relativeImages).toContain('assets/icon-256.png')
+    expect(relativeImages.filter((src) => src.startsWith('docs/design/screens/')).length).toBeGreaterThanOrEqual(4)
+
+    for (const src of relativeImages) {
+      expect(src.toLowerCase(), src).not.toContain('ref-variant-a')
+      expect(src, `image path ${src}`).toMatch(/^(?:assets|docs\/design\/screens)\//)
+      expect(existsSync(resolve(root, src)), `missing image ${src}`).toBe(true)
+    }
+
+    const relativeLinks = [...readme.matchAll(/(?<!!)\[[^\]]+\]\(([^)\s]+)\)/g)]
+      .map((m) => m[1])
+      .filter((href) => !/^(?:https?:|mailto:|#)/i.test(href))
+    expect(relativeLinks.length).toBeGreaterThan(0)
+    for (const href of relativeLinks) {
+      const clean = href.split('#')[0]
+      expect(clean.toLowerCase(), href).not.toContain('ref-variant-a')
+      expect(existsSync(resolve(root, clean)), `missing linked file ${clean}`).toBe(true)
+    }
   })
 })
