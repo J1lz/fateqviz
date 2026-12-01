@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react'
+import {
+  buildAiImportPrompt,
+  looksLikeJsonImport,
+  parseAiSetJson,
+  type AiBadCardReason,
+  type AiJsonErrorCode
+} from '../../../shared/aiImport'
 import { LIMITS, type Folder } from '../../../shared/dbTypes'
-import { parseSetJson } from '../../../shared/exportSet'
 import {
   isAnkiPlainText,
   parseAnkiNotes,
@@ -70,6 +76,40 @@ function badReasonLabel(reason: BadLineReason | AnkiBadLineReason, t: Strings): 
   }
 }
 
+function aiBadCardReasonLabel(reason: AiBadCardReason, t: Strings): string {
+  switch (reason) {
+    case 'not_object':
+      return t.importJsonReasonNotObject
+    case 'empty_term':
+      return t.importReasonEmptyTerm
+    case 'empty_definition':
+      return t.importReasonEmptyDef
+    case 'too_long':
+      return t.importReasonTooLong
+    case 'invalid_starred':
+      return t.importJsonReasonBadStarred
+  }
+}
+
+function aiJsonErrorLabel(code: AiJsonErrorCode, t: Strings): string {
+  switch (code) {
+    case 'invalid_syntax':
+      return t.importJsonErrSyntax
+    case 'unsupported_version':
+      return t.importJsonErrVersion
+    case 'missing_cards':
+      return t.importJsonErrMissingCards
+    case 'empty_cards':
+      return t.importJsonErrEmptyCards
+    case 'too_many_cards':
+      return t.importErrTooMany
+    case 'invalid_title':
+      return t.importJsonErrTitle
+    case 'invalid_description':
+      return t.importJsonErrDesc
+  }
+}
+
 function ankiSepLabel(name: AnkiSeparatorName, sep: string, t: Strings): string {
   switch (name) {
     case 'tab':
@@ -119,13 +159,42 @@ export function ImportPage({
   const [ankiDefCol, setAnkiDefCol] = useState<number | null>(null)
   const [fileError, setFileError] = useState<string | null>(null)
   const [submitError, setSubmitError] = useState<string | null>(null)
+  const [promptCopied, setPromptCopied] = useState(false)
+  const [copyError, setCopyError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
   const fileRef = useRef<HTMLInputElement>(null)
   const autoTitleRef = useRef('')
   const autoDescRef = useRef('')
+  const copyTimerRef = useRef<number | null>(null)
   const backRef = useRef(onBack)
   backRef.current = onBack
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current)
+      }
+    }
+  }, [])
+
+  const handleCopyAiPrompt = useCallback(async () => {
+    setCopyError(null)
+    const res = await callApi(window.fateqviz.copyText(buildAiImportPrompt(lang)))
+    if (!res.ok) {
+      setPromptCopied(false)
+      setCopyError(t.importAiPromptCopyErr)
+      return
+    }
+    setPromptCopied(true)
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current)
+    }
+    copyTimerRef.current = window.setTimeout(() => {
+      setPromptCopied(false)
+      copyTimerRef.current = null
+    }, 2500)
+  }, [lang, t])
 
   const applyAutoTitle = useCallback((next: string) => {
     setTitle((cur) => {
@@ -176,12 +245,8 @@ export function ImportPage({
   }, [])
 
   const jsonState = useMemo(() => {
-    const trimmed = rawText.replace(/^\uFEFF/, '').trimStart()
-    if (!fileIsJson && !trimmed.startsWith('{')) return null
-    const res = parseSetJson(rawText)
-    if (res.ok) return { res }
-    if (fileIsJson || /"format"\s*:\s*"fateqviz-set"/.test(trimmed)) return { res }
-    return null
+    if (!looksLikeJsonImport(rawText, fileIsJson)) return null
+    return parseAiSetJson(rawText)
   }, [rawText, fileIsJson])
 
   const ankiParsed = useMemo(() => {
@@ -202,14 +267,33 @@ export function ImportPage({
     [jsonState, isAnki, rawText, separator, customSep]
   )
 
-  const isJsonValid = jsonState !== null && jsonState.res.ok
-  const isJsonInvalid = jsonState !== null && !jsonState.res.ok
-  const badLines = isAnki ? ankiParsed.badLines : parsed.badLines
+  const isJsonValid = jsonState !== null && jsonState.ok
+  const isJsonInvalid = jsonState !== null && !jsonState.ok
+  const jsonErrorText = isJsonInvalid ? aiJsonErrorLabel(jsonState.code, t) : null
+
+  const flaggedItems = useMemo(() => {
+    if (jsonState) {
+      if (!jsonState.ok) return []
+      return jsonState.data.badCards.map((b, idx) => ({
+        key: `json-bad-${b.index}-${idx}`,
+        label: t.importCardNum.replace('{num}', String(b.index)),
+        reason: aiBadCardReasonLabel(b.reason, t),
+        raw: b.raw
+      }))
+    }
+    const lines = isAnki ? ankiParsed.badLines : parsed.badLines
+    return lines.map((b, idx) => ({
+      key: `${b.line}-${idx}`,
+      label: t.importLineNum.replace('{line}', String(b.line)),
+      reason: badReasonLabel(b.reason, t),
+      raw: b.raw
+    }))
+  }, [jsonState, isAnki, ankiParsed, parsed.badLines, t])
 
   const cardsToImport = useMemo(() => {
     if (jsonState) {
-      if (!jsonState.res.ok) return []
-      return jsonState.res.data.cards.map((c, idx) => ({
+      if (!jsonState.ok) return []
+      return jsonState.data.cards.map((c, idx) => ({
         term: c.term,
         definition: c.definition,
         starred: c.starred,
@@ -251,8 +335,8 @@ export function ImportPage({
       try {
         const content = await file.text()
         const isJsonFile = file.name.trim().toLowerCase().endsWith('.json')
-        const looksJson = isJsonFile || content.replace(/^\uFEFF/, '').trimStart().startsWith('{')
-        const jsonRes = looksJson ? parseSetJson(content) : null
+        const looksJson = looksLikeJsonImport(content, isJsonFile)
+        const jsonRes = looksJson ? parseAiSetJson(content) : null
 
         setFileName(file.name)
         setRawText(content)
@@ -262,14 +346,15 @@ export function ImportPage({
         if (jsonRes?.ok) {
           setFileIsJson(true)
           setFileError(null)
-          applyAutoTitle(jsonRes.data.title)
-          applyAutoDesc(jsonRes.data.description)
+          const suggestedTitle = jsonRes.data.title || titleFromFileName(file.name)
+          if (suggestedTitle) applyAutoTitle(suggestedTitle)
+          if (jsonRes.data.description !== null) applyAutoDesc(jsonRes.data.description)
           return
         }
 
-        if (isJsonFile) {
+        if (isJsonFile || (looksJson && jsonRes && !jsonRes.ok)) {
           setFileIsJson(true)
-          setFileError(t.importErrInvalidJson)
+          setFileError(jsonRes && !jsonRes.ok ? aiJsonErrorLabel(jsonRes.code, t) : t.importErrInvalidJson)
           return
         }
 
@@ -293,7 +378,7 @@ export function ImportPage({
   const handleSubmit = useCallback(async () => {
     if (busy) return
     if (isJsonInvalid) {
-      setSubmitError(t.importErrInvalidJson)
+      setSubmitError(jsonErrorText ?? t.importErrInvalidJson)
       return
     }
     if (ankiParsed?.sameColumnError) {
@@ -338,7 +423,7 @@ export function ImportPage({
     } else {
       setSubmitError(mapError(res.error, t))
     }
-  }, [busy, isJsonInvalid, isJsonValid, isAnki, ankiParsed, parsed.invalidSeparator, title, description, folderId, cardsToImport, onImported, t])
+  }, [busy, isJsonInvalid, jsonErrorText, isJsonValid, isAnki, ankiParsed, parsed.invalidSeparator, title, description, folderId, cardsToImport, onImported, t])
 
   return (
     <div className="stage study-stage import-stage page-enter" data-testid="import" data-loaded={loaded}>
@@ -544,9 +629,38 @@ export function ImportPage({
                   </div>
                 )}
 
-                <label className="field import-field import-field--grow">
-                  <span>{t.importPasteLabel}</span>
+                <div className="field import-field import-field--grow">
+                  <div className="import-paste-head">
+                    <label className="import-paste-head__label" htmlFor="import-paste-input">
+                      {t.importPasteLabel}
+                    </label>
+                    <button
+                      type="button"
+                      className={`import-ai-btn${promptCopied ? ' import-ai-btn--copied' : ''}`}
+                      data-testid="btn-copy-ai-prompt"
+                      title={t.importAiPromptTooltip}
+                      onClick={() => void handleCopyAiPrompt()}
+                    >
+                      {promptCopied ? (
+                        <span
+                          className="import-ai-btn__copied"
+                          data-testid="import-ai-prompt-copied"
+                          role="status"
+                          aria-live="polite"
+                        >
+                          <CheckIcon className="import-ai-btn__icon" />
+                          <span>{t.importAiPromptCopied}</span>
+                        </span>
+                      ) : (
+                        <>
+                          <CopyIcon className="import-ai-btn__icon" />
+                          <span>{t.importAiPromptBtn}</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
                   <textarea
+                    id="import-paste-input"
                     className="import-textarea"
                     data-testid="import-text"
                     rows={isAnki ? 1 : 3}
@@ -581,21 +695,22 @@ export function ImportPage({
                           setAnkiTermCol(null)
                           setAnkiDefCol(null)
                         }
-                        if (trimmed.startsWith('{')) {
-                          const jr = parseSetJson(next)
+                        if (looksLikeJsonImport(next, false)) {
+                          const jr = parseAiSetJson(next)
                           if (jr.ok) {
                             setFileError(null)
-                            applyAutoTitle(jr.data.title)
-                            applyAutoDesc(jr.data.description)
+                            if (jr.data.title) applyAutoTitle(jr.data.title)
+                            if (jr.data.description !== null) applyAutoDesc(jr.data.description)
                           }
-                        } else if (fileIsJson) {
+                        } else if (fileIsJson && !trimmed.startsWith('{') && !trimmed.startsWith('[')) {
                           setFileIsJson(false)
                           setFileError(null)
                         }
                       }
                     }}
                   />
-                </label>
+                  {copyError && <ErrorNote text={copyError} testid="import-ai-copy-error" />}
+                </div>
 
                 {submitError && <ErrorNote text={submitError} testid="import-error" />}
 
@@ -640,29 +755,36 @@ export function ImportPage({
                       <span>{t.importValidCount.replace('{count}', String(cardsToImport.length))}</span>
                     </span>
                     <span
-                      className={`import-stat${badLines.length > 0 ? ' import-stat--bad' : ''}`}
+                      className={`import-stat${flaggedItems.length > 0 ? ' import-stat--bad' : ''}`}
                       data-testid="import-bad-count"
-                      data-count={badLines.length}
+                      data-count={flaggedItems.length}
                     >
-                      {badLines.length > 0 && <WarnIcon className="import-stat__icon" />}
-                      <span>{t.importBadCount.replace('{count}', String(badLines.length))}</span>
+                      {flaggedItems.length > 0 && <WarnIcon className="import-stat__icon" />}
+                      <span>
+                        {(isJsonValid ? t.importJsonBadCount : t.importBadCount).replace(
+                          '{count}',
+                          String(flaggedItems.length)
+                        )}
+                      </span>
                     </span>
                   </div>
                 </div>
 
-                {badLines.length > 0 && (
+                {isJsonInvalid && jsonErrorText && <ErrorNote text={jsonErrorText} testid="import-json-error" />}
+
+                {flaggedItems.length > 0 && (
                   <div className="import-bad" data-testid="import-bad-list">
-                    <h3 className="import-bad__title">{t.importBadListTitle}</h3>
+                    <h3 className="import-bad__title">
+                      {isJsonValid ? t.importJsonBadListTitle : t.importBadListTitle}
+                    </h3>
                     <ul className="import-bad__list">
-                      {badLines.map((b, idx) => (
-                        <li key={`${b.line}-${idx}`} className="import-bad-item" data-testid="import-bad-item">
+                      {flaggedItems.map((b) => (
+                        <li key={b.key} className="import-bad-item" data-testid="import-bad-item">
                           <WarnIcon className="import-bad-item__icon" />
                           <div className="import-bad-item__body">
                             <div className="import-bad-item__meta">
-                              <span className="import-bad-item__line">
-                                {t.importLineNum.replace('{line}', String(b.line))}
-                              </span>
-                              <span className="import-bad-item__reason">{badReasonLabel(b.reason, t)}</span>
+                              <span className="import-bad-item__line">{b.label}</span>
+                              <span className="import-bad-item__reason">{b.reason}</span>
                             </div>
                             <div className="import-bad-item__raw">{b.raw}</div>
                           </div>
@@ -731,6 +853,15 @@ function CheckIcon({ className }: { className: string }) {
   return (
     <svg className={className} viewBox="0 0 20 20" aria-hidden="true" focusable="false">
       <path d="M4 10.5l4 4 8-8.5" />
+    </svg>
+  )
+}
+
+function CopyIcon({ className }: { className: string }) {
+  return (
+    <svg className={className} viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+      <rect x="7" y="7" width="9.5" height="10.5" rx="1.8" />
+      <path d="M13 7V4.5A1.5 1.5 0 0 0 11.5 3H5A1.5 1.5 0 0 0 3.5 4.5v8A1.5 1.5 0 0 0 5 14h2" />
     </svg>
   )
 }

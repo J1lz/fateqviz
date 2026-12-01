@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron'
-import type { BackupApi, DbApi, MediaApi } from '../shared/dbTypes'
+import type { BackupApi, DbApi, MediaApi, Result } from '../shared/dbTypes'
 
 // Fixed channel per named method; the renderer can never choose a channel or send SQL.
 const db: DbApi = {
@@ -51,6 +51,7 @@ contextBridge.exposeInMainWorld('fateqviz', {
   db,
   backup,
   media,
+  copyText: (text: string): Promise<Result<true>> => ipcRenderer.invoke('app:copy-text', text),
   minimize: () => ipcRenderer.send('win:minimize'),
   toggleMaximize: () => ipcRenderer.send('win:toggle-maximize'),
   close: () => ipcRenderer.send('win:close'),

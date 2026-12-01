@@ -1,7 +1,8 @@
-import { app, BrowserWindow, session } from 'electron'
+import { app, BrowserWindow, clipboard, session } from 'electron'
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { deflateSync } from 'node:zlib'
+import { buildAiImportPrompt } from '../shared/aiImport'
 import { APP_NAME } from '../shared/appName'
 import { cardCountLabel, folderCountLabel, mediaCountLabel, setCountLabel } from '../shared/plural'
 import { STRINGS, langOf } from '../renderer/strings'
@@ -1735,6 +1736,94 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
         }[])
       : []
     a.ankiDbCards = ankiDbCardRows
+    await click('btn-back')
+    await homeLoaded()
+    await until(async () => (await count('deck')) === 5)
+
+    // Stage 15a: AI prompt clipboard copy & resilient JSON import from messy LLM response
+    await click('btn-import')
+    await waitFor('import')
+    await importLoaded()
+
+    a.aiPromptBtnVisible = await js<boolean>(
+      `(() => { const b = ${q('btn-copy-ai-prompt')}; if (!b) return false; const r = b.getBoundingClientRect(); return b.getAttribute('type') === 'button' && r.width > 0 && r.height > 0 })()`
+    )
+    await focus('btn-import-file')
+    a.aiPromptTabs = await tabs(10)
+
+    const prevClipboard = await clipboard.readText()
+    try {
+      await click('btn-copy-ai-prompt')
+      a.aiPromptCopiedVisible = await waitFor('import-ai-prompt-copied')
+      a.aiPromptCopiedIcon = await js<boolean>(`!!${q('import-ai-prompt-copied')}?.querySelector('svg')`)
+      a.aiPromptClipboardMatch = (await clipboard.readText()) === buildAiImportPrompt('ru')
+    } finally {
+      await clipboard.writeText(prevClipboard)
+    }
+
+    const messyAiResponse = [
+      'Вот готовые карточки по теме:',
+      '```json',
+      '{',
+      '  "format": "fateqviz-set",',
+      '  "version": 1,',
+      '  "set": {',
+      '    "title": "AI JSON Smoke",',
+      '    "description": "Сгенерировано нейросетью",',
+      '  },',
+      '  "cards": [',
+      '    { "term": "Albedo", "definition": "Доля отраженного света", "starred": true, },',
+      '    { "term": "Пустое определение", "definition": "   ", },',
+      '    { "front": "Aphelion", "back": "Самая дальняя точка орбиты", "starred": false },',
+      '    { "question": "Perihelion", "answer": "Ближайшая точка орбиты" },',
+      '  ],',
+      '}',
+      '```',
+      'Надеюсь, эти карточки помогут в подготовке!'
+    ].join('\n')
+
+    await setValue(q('import-text'), messyAiResponse)
+    a.aiJsonBadgeVisible = await waitFor('import-json-badge')
+    await until(async () => (await count('import-preview-row')) === 3 && (await count('import-bad-item')) === 1)
+    a.aiTitleAutofilled = await js<string>(`${q('import-title')}.value`)
+    a.aiDescAutofilled = await js<string>(`${q('import-description')}.value`)
+    a.aiPreviewCounts = await js<{
+      valid: string | null
+      bad: string | null
+      stars: number
+      badIcon: boolean
+      badLabel: string | null
+      badReason: string | null
+    }>(`({
+      valid: ${q('import-valid-count')}?.getAttribute('data-count') ?? null,
+      bad: ${q('import-bad-count')}?.getAttribute('data-count') ?? null,
+      stars: document.querySelectorAll('[data-testid="import-preview-star"]').length,
+      badIcon: !!document.querySelector('[data-testid="import-bad-item"] svg'),
+      badLabel: document.querySelector('[data-testid="import-bad-item"] .import-bad-item__line')?.textContent ?? null,
+      badReason: document.querySelector('[data-testid="import-bad-item"] .import-bad-item__reason')?.textContent ?? null
+    })`)
+
+    win.setSize(800, 560)
+    await wait(120)
+    a.aiNoHorizOverflowMin = await js<boolean>(
+      `document.documentElement.scrollWidth <= window.innerWidth && (${q('import')}?.scrollWidth ?? 0) <= window.innerWidth`
+    )
+    win.setSize(1000, 700)
+    await wait(120)
+
+    await click('btn-import-submit')
+    a.aiEditorOpened = (await waitFor('editor')) && (await editorLoaded())
+    a.aiEditorHeading = await js<string | null>('document.querySelector("h1")?.textContent ?? null')
+    a.aiEditorCardCount = await count('card-row')
+    const aiSetDb = (await sets()).data.find((x) => x.title === 'AI JSON Smoke')
+    a.aiDbCards = aiSetDb
+      ? (db
+          .prepare('SELECT term, definition, starred FROM cards WHERE set_id = ? ORDER BY position')
+          .all(aiSetDb.id) as { term: string; definition: string; starred: number }[])
+      : []
+    if (aiSetDb) {
+      await js(`window.fateqviz.db.deleteSet(${aiSetDb.id})`)
+    }
     await click('btn-back')
     await homeLoaded()
     await until(async () => (await count('deck')) === 5)

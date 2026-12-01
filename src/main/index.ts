@@ -1,6 +1,7 @@
-import { app, BrowserWindow, ipcMain, protocol, session } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, protocol, session } from 'electron'
 import { join } from 'node:path'
 import { APP_NAME } from '../shared/appName'
+import type { Result } from '../shared/dbTypes'
 import { MEDIA_PROTOCOL } from '../shared/media'
 import { registerBackupIpc } from './backupIpc'
 import { registerMediaIpc, registerMediaProtocol } from './mediaIpc'
@@ -112,6 +113,18 @@ app.whenReady().then(() => {
   registerDbIpc(getDataDir) // once, not per window
   registerMediaIpc(getDataDir)
   registerBackupIpc(getDataDir, () => app.getVersion())
+  const MAX_COPY_TEXT_LEN = 20_000
+  ipcMain.handle('app:copy-text', async (_event, text: unknown): Promise<Result<true>> => {
+    if (typeof text !== 'string' || text.length === 0 || text.length > MAX_COPY_TEXT_LEN) {
+      return { ok: false, error: 'Invalid input' }
+    }
+    try {
+      await clipboard.writeText(text)
+      return { ok: true, data: true }
+    } catch {
+      return { ok: false, error: 'Clipboard error' }
+    }
+  })
   createWindow()
 })
 

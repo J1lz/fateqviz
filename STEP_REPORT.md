@@ -1,3 +1,58 @@
+# Этап 15a: импорт с поддержкой нейросетей (AI-friendly import)
+
+## Что сделано
+- **Чистый модуль промта и устойчивого разбора JSON (`src/shared/aiImport.ts`)**:
+  - Новые npm-зависимости и миграции БД не добавлялись (`package.json`, `package-lock.json`, `THIRD-PARTY-NOTICES.md`, `src/main/db/migrations.ts` и `src/shared/exportSet.ts` не изменялись).
+  - Реализован `buildAiImportPrompt(lang)`: формирует самодостаточный шаблон промта со схемой `fateqviz-set` v1 и правилами для генерации одного блока ```` ```json ... ``` ```` без HTML, комментариев и лишних запятых. Русский вариант обернут в `«...»`, английский в `"""..."""`, оба завершаются разделителем `\n\n..........\n\n`, чтобы сразу дописать тему в конце.
+  - Реализован `looksLikeJsonImport(raw, fileIsJson)`: исключает ложные срабатывания на обычном тексте CSV/TSV/дефис с фигурными или квадратными скобками внутри карточек и распознает JSON только при `.json`-файле, блоке ```` ```json ````, маркере `"format": "fateqviz-set"` или валидной извлеченной структуре набора/массива карточек.
+  - Реализован `parseAiSetJson(raw)`: убирает UTF-8 BOM, сначала проверяет прямой JSON (чтобы не ломать тройные кавычки внутри текста карточек), затем извлекает блок ```` ```json ... ``` ```` или внешний сбалансированный `{...}`/`[...]` из произвольного текста вокруг ответа, чинит лишние висячие запятые (`,]` и `,}` вне строковых литералов) при сбое стандартного `JSON.parse`, принимает полные наборы `fateqviz-set` v1, упрощенные объекты (`cards`/`items`/`flashcards`), голые массивы карточек и алиасы полей (`front`/`question`/`word` и `back`/`answer`/`translation`), булево `starred` (`true`/`false` -> `1`/`0`).
+  - Некорректные отдельные карточки собираются в `badCards` с 1-основным `index`, типизированной причиной (`not_object`, `empty_term`, `empty_definition`, `too_long`, `invalid_starred`) и коротким фрагментом `raw`, при наличии хотя бы 1 валидной карточки импорт разрешен. Фатальные ошибки возвращаются типизированными кодами `AiJsonErrorCode`.
+- **Безопасный IPC буфера обмена через главный процесс (`src/main/index.ts`, `src/preload/index.ts`, `src/renderer/global.d.ts`)**:
+  - Все офлайн-защиты в `src/main/index.ts` (`setPermissionRequestHandler` -> `false`, `setPermissionCheckHandler` -> `false`, `isAllowedRequestUrl`, `will-attach-webview`, `setWindowOpenHandler`, `will-navigate`) и строгая CSP в `src/renderer/index.html` сохранены без изменений.
+  - Зарегистрирован узкий валидируемый IPC-обработчик `app:copy-text` (`typeof text === 'string' && text.length > 0 && text.length <= 20_000`), вызывающий `await clipboard.writeText(text)` (в Electron 45 методы буфера обмена возвращают Promise), и выставлен метод `window.fateqviz.copyText(text)` без изменения `DB_METHODS`.
+- **Экран импорта и локализация (`src/renderer/features/import/ImportPage.tsx`, `src/renderer/features/import/import.css`, `src/renderer/locales/en.json`, `src/renderer/locales/ru.json`)**:
+  - Над полем вставки текста добавлена компактная кнопка `btn-copy-ai-prompt` (`type="button"`) с SVG-иконкой копирования и всплывающей подсказкой. По клику копируется `buildAiImportPrompt(lang)`, кнопка на ~2.5 с переключается на статус `import-ai-prompt-copied` (`role="status"`, `aria-live="polite"`) с SVG-галочкой, таймер очищается при размонтировании; при ошибке выводится локализованная `ErrorNote`.
+  - В `import.css` применены только токены CSS (без raw hex и с переходами только по `transform`); заголовок поля ввода и кнопка уложены в одну строку без увеличения высоты, чтобы на `1000x700` и `800x560` не было обрезания и горизонтальной прокрутки.
+  - Предпросмотр и файловый импорт подключены к `looksLikeJsonImport` и `parseAiSetJson`: автозаполнение названия и описания, отображение `badCards` в списке предупреждений с SVG-иконками, локализованные ошибки EN/RU. Добавлены 15 новых ключей в `en.json` и `ru.json` с полным паритетом.
+- **Модульные тесты (`tests/aiImport.test.ts`)**:
+  - Добавлено 11 unit-тестов: `buildAiImportPrompt` (EN/RU обертки, разделитель, отсутствие длинных тире, запрещенных брендов и URL), `parseAiSetJson` (стандартный `fateqviz-set` v1 с BOM, ответ нейросети с текстом и ```` ```json ```` и лишними запятыми, проза без ограждений, упрощенные объекты/массивы с алиасами, частичная валидность `badCards`, все фатальные коды ошибок, тройные кавычки внутри карточек) и `looksLikeJsonImport` (отсутствие ложных срабатываний на CSV/TSV/дефис со скобками).
+
+## Как работает smoke для этапа 15a (`src/main/smoke.ts`, `tests/smoke.test.ts`)
+- В запуске 1 на `ImportPage` (после этапа 14 при активном русском языке):
+  - Проверяется видимость, `type="button"` и Tab-достижимость `btn-copy-ai-prompt`, клик копирует `buildAiImportPrompt('ru')` в реальный буфер обмена Electron (`await clipboard.readText()`), появляется `import-ai-prompt-copied` с SVG-иконкой (предыдущее содержимое буфера восстанавливается).
+  - В `import-text` вставляется реалистичный ответ нейросети (вводный и завершающий текст, блок ```` ```json ... ``` ````, висячие запятые, `starred: true`, 3 валидные карточки с алиасами `front`/`back` и `question`/`answer` и 1 карточка с пустым определением). Проверяются `import-json-badge`, автозаполнение названия (`AI JSON Smoke`) и описания (`Сгенерировано нейросетью`), 3 готовые карточки (`1` со звездой) и 1 предупреждение (`Карточка 2`, `Пустое определение` с SVG-иконкой), отсутствие горизонтального переполнения при `800x560`, создание набора в SQLite с сохранением `starred === 1` и удаление временного набора перед проверками этапа 15, запуска 2 и запуска 3.
+  - Зафиксировано `blockedBeforeProbes === []` (сетевые запросы не выполнялись).
+
+## Результаты тестов (выполнено)
+- База до изменений (`npm test`, вне песочницы, т.к. в песочнице Electron завершается с кодом `2147483651`): `Test Files 27 passed (27)`, `Tests 337 passed (337)`, `28.77s`.
+- `npm run typecheck`: чисто (0 ошибок).
+- Целевые unit-тесты (`npx vitest run tests/aiImport.test.ts tests/exportSet.test.ts tests/parseCards.test.ts tests/parseAnki.test.ts tests/style.test.ts tests/safety.test.ts`): `Test Files 6 passed (6)`, `Tests 109 passed (109)`.
+- `npm test` три раза подряд после финальных правок (вне песочницы):
+  1. `Test Files 28 passed (28)`, `Tests 348 passed (348)`, `30.00s` (`smoke.test.ts` `29800ms`).
+  2. `Test Files 28 passed (28)`, `Tests 348 passed (348)`, `29.89s` (`smoke.test.ts` `29723ms`).
+  3. `Test Files 28 passed (28)`, `Tests 348 passed (348)`, `29.87s` (`smoke.test.ts` `29695ms`).
+- `npm run smoke:dev` (вне песочницы): `smoke:dev OK {"rootChildren":1,"fateqviz":"object","failedLoads":0,"heading":"Мои наборы","tile":{"title":"Smoke set","count":"4 карты","tiles":1}}`.
+- `npm run screenshots` (вне песочницы): успешно (`failedLoads: 0`, `tiles: 7`).
+- Аудит кода (`src/`, `tests/`, `docs/CHECKLIST.md`, `STEP_REPORT.md`): длинных тире (`\u2014`) `0`, упоминаний запрещенного бренда `0`. Файлы `package.json`, `package-lock.json`, `THIRD-PARTY-NOTICES.md`, `src/main/db/migrations.ts` и `src/shared/exportSet.ts` не изменялись. Коммиты и git-бандлы не создавались, лишних процессов `electron`/`node` не осталось.
+
+## Скриншоты и визуальная проверка (`docs/design/screens`, 1000x700)
+- Перегенерированы и визуально проверены `stage7-import-preview.png` и `stage14-import-anki.png`.
+- На первом варианте скриншотов кнопка `Промт для нейросети` переносилась на вторую строку под подписью `Текст (одна карточка в строке)`, из-за чего нижняя граница кнопки `Импортировать` слегка подрезалась в области прокрутки. После настройки компактных размеров `.import-paste-head__label` и `.import-ai-btn` в `import.css` строка заголовка с кнопкой поместилась в одну линию в обоих режимах (обычный CSV и Anki), оба скриншота полностью помещаются в `1000x700` без клиппинга и наложений.
+
+## Выполнено и только прочитано
+- Выполнено: `npm run typecheck`, целевые unit-тесты (`aiImport.test.ts`, `exportSet.test.ts`, `parseCards.test.ts`, `parseAnki.test.ts`, `style.test.ts`, `safety.test.ts`), `npm test` (база + 3 финальных прогона подряд), `npm run smoke:dev`, `npm run screenshots` с визуальной проверкой PNG и правкой верстки, снимки `%APPDATA%\Fateqviz` до и после, проверка процессов, аудит длинных тире и бренда, `git status -s`, `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/CHECKLIST.md`, `src/shared/exportSet.ts`, `src/shared/dbTypes.ts`, `src/shared/parseCards.ts`, `src/renderer/strings.ts`, `src/renderer/styles/tokens.css`, `src/renderer/features/sets/sets.css`, `tests/exportSet.test.ts`, `tests/identity.test.ts`, `tests/db.test.ts`, `node_modules/electron/electron.d.ts`.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `180` файлов, `LIST_HASH=911BA98B65F4709ED1CBED99E4EE4F6A8E628649C229B338CBBCD02240E8FA03`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- `%APPDATA%\Fateqviz` после: `180` файлов, `LIST_HASH=911BA98B65F4709ED1CBED99E4EE4F6A8E628649C229B338CBBCD02240E8FA03`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- Полностью идентичны.
+
+## Что осталось для ручной проверки
+- В `docs/CHECKLIST.md` оставлена неотмеченной ручная проверка вставки скопированного промта в реальный чат нейросети и импорта полученного JSON-ответа в `npm run dev` (`to verify by the user`).
+
+---
+
 # Этап 15: полировка и безопасность (Polish and safety pass)
 
 ## Что сделано

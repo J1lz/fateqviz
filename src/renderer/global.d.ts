@@ -1,9 +1,10 @@
-import type { BackupApi, DbApi, MediaApi } from '../shared/dbTypes'
+import type { BackupApi, DbApi, MediaApi, Result } from '../shared/dbTypes'
 
 export interface FateqvizApi {
   db: DbApi
   backup: BackupApi
   media: MediaApi
+  copyText(text: string): Promise<Result<true>>
   minimize(): void
   toggleMaximize(): void
   close(): void

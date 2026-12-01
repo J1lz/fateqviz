@@ -432,6 +432,31 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
     { term: 'Osmosis\n(water)', definition: 'Diffusion across\na "semi-permeable" membrane' },
     { term: 'ATP', definition: 'Energy currency' }
   ])
+  expect(s.aiPromptBtnVisible).toBe(true)
+  expect(s.aiPromptTabs).toContain('btn-copy-ai-prompt')
+  expect(s.aiPromptCopiedVisible).toBe(true)
+  expect(s.aiPromptCopiedIcon).toBe(true)
+  expect(s.aiPromptClipboardMatch).toBe(true)
+  expect(s.aiJsonBadgeVisible).toBe(true)
+  expect(s.aiTitleAutofilled).toBe('AI JSON Smoke')
+  expect(s.aiDescAutofilled).toBe('Сгенерировано нейросетью')
+  expect(s.aiPreviewCounts).toEqual({
+    valid: '3',
+    bad: '1',
+    stars: 1,
+    badIcon: true,
+    badLabel: 'Карточка 2',
+    badReason: 'Пустое определение'
+  })
+  expect(s.aiNoHorizOverflowMin).toBe(true)
+  expect(s.aiEditorOpened).toBe(true)
+  expect(s.aiEditorHeading).toBe('AI JSON Smoke')
+  expect(s.aiEditorCardCount).toBe(3)
+  expect(s.aiDbCards).toEqual([
+    { term: 'Albedo', definition: 'Доля отраженного света', starred: 1 },
+    { term: 'Aphelion', definition: 'Самая дальняя точка орбиты', starred: 0 },
+    { term: 'Perihelion', definition: 'Ближайшая точка орбиты', starred: 0 }
+  ])
   expect(s.emptyUnsortedHintOk).toBe(true)
   expect(s.stage15Audit).toHaveLength(10)
   expect(s.stage15Audit.map((x: { view: string }) => x.view)).toEqual([
