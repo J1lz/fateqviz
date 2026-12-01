@@ -1,3 +1,23 @@
+# Сохранение плана порта на Android (`docs/ANDROID-PLAN.md`)
+
+## Что сделано
+- **`docs/ANDROID-PLAN.md`**:
+  - Зафиксирован утвержденный план портирования Fateqviz `1.0.0` на Android: стек Capacitor (MIT) + текущий React/Vite UI + компактный нативный плагин на Kotlin поверх встроенных API Android SDK (`SQLiteDatabase`, `java.util.zip`, SAF, `PickVisualMedia`, `TextToSpeech`, `ClipboardManager`).
+  - Описаны архитектура общего кода, строгий офлайн без разрешения `INTERNET` в `AndroidManifest.xml`, побайтная совместимость `.zip`-бэкапов с Windows (`docs/FORMAT.md`), пререквизиты на ПК, инварианты из `AGENTS.md` и пошаговый план этапов `A0`..`A8` с критериями приемки и рисками.
+- Исходный код приложения, `package.json`, `package-lock.json`, `THIRD-PARTY-NOTICES.md` и тесты не изменялись.
+
+## Результаты тестов и проверок (выполнено)
+- `npm run typecheck`: чисто (`0` ошибок).
+- `npx vitest run --exclude tests/smoke.test.ts`: `Test Files 28 passed (28)`, `Tests 355 passed (355)`, `931ms`.
+- Аудит `docs/ANDROID-PLAN.md`: `0` длинных тире (`\u2014`), `0` упоминаний сторонних брендов.
+
+## Выполнено и только прочитано
+- Выполнено: создание `docs/ANDROID-PLAN.md`, обновление `STEP_REPORT.md`, `npm run typecheck`, прогон всех 28 файлов unit-тестов (`355` тестов), аудит чистоты текста и `git status -s`.
+- Только прочитано: `docs/PLAN.md`, `docs/CHECKLIST.md`, `docs/FORMAT.md`, `package.json`, `src/preload/index.ts`, `src/renderer/App.tsx`, `src/main/db/migrations.ts`, `src/main/db/validate.ts`, `src/main/db/repo.ts`, `tests/identity.test.ts`, `tests/release.test.ts`.
+- Не проверялось: `tests/smoke.test.ts` (Electron-приложение не запускалось, исходный код не менялся; `%APPDATA%\Fateqviz` не затрагивался).
+
+---
+
 # Обновление README.md для GitHub-витрины (Fateqviz 1.0.0)
 
 ## Что сделано
