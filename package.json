@@ -18,9 +18,15 @@
     "icon": "node scripts/make-icon.mjs",
     "pack": "electron-vite build && electron-builder --dir",
     "dist": "electron-vite build && electron-builder --win nsis",
-    "smoke:packaged": "node scripts/smoke-packaged.mjs"
+    "smoke:packaged": "node scripts/smoke-packaged.mjs",
+    "android:build": "vite build --config vite.android.config.ts",
+    "android:sync": "npm run android:build && cap sync android"
   },
   "devDependencies": {
+    "@capacitor/android": "9.0.0",
+    "@capacitor/app": "9.0.2",
+    "@capacitor/cli": "9.0.0",
+    "@capacitor/core": "9.0.0",
     "@fontsource/literata": "5.3.0",
     "@fontsource/underdog": "5.3.0",
     "@fontsource/yeseva-one": "5.3.0",

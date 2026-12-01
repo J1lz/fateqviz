@@ -1,19 +1,18 @@
 // Generates THIRD-PARTY-NOTICES.md for packages that end up in the app bundle. Deterministic: no dates, sorted, LF.
-// Bundled set = all runtime dependencies plus react, react-dom and @fontsource/* from package.json, and their transitive `dependencies`.
+// Bundled set = all runtime dependencies plus react, react-dom, @fontsource/*, and runtime @capacitor/* packages from package.json, and their transitive `dependencies`.
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
 const root = new URL('..', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')
 const read = (p) => readFileSync(join(root, p), 'utf8').replace(/\r\n?/g, '\n').trim()
-const licenseOf = (n) => read(`node_modules/${n}/` + ['LICENSE', 'LICENSE.md'].find((f) => existsSync(join(root, `node_modules/${n}/${f}`))))
+const licenseOf = (n) => read(`node_modules/${n}/` + ['LICENSE', 'LICENSE.md', 'LICENSE.txt'].find((f) => existsSync(join(root, `node_modules/${n}/${f}`))))
 const pkgOf = (name) => JSON.parse(read(`node_modules/${name}/package.json`))
 
 const own = JSON.parse(read('package.json'))
+const bundledDev = new Set(['react', 'react-dom', '@capacitor/core', '@capacitor/android', '@capacitor/app'])
 const direct = [
   ...Object.keys(own.dependencies ?? {}),
-  ...Object.keys(own.devDependencies ?? {}).filter(
-    (n) => n === 'react' || n === 'react-dom' || n.startsWith('@fontsource/')
-  )
+  ...Object.keys(own.devDependencies ?? {}).filter((n) => bundledDev.has(n) || n.startsWith('@fontsource/'))
 ]
 const seen = new Set()
 const visit = (n) => {

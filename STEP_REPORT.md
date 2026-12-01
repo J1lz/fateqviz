@@ -1,3 +1,56 @@
+# Этап A0: Каркас Capacitor и веб-сборка для Android
+
+## Что сделано
+- **Мобильный viewport (`src/renderer/index.html`)**:
+  - В `<head>` добавлен `<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />`. Все директивы строгого офлайн-CSP оставлены без изменений.
+- **Отдельная веб-сборка Android и конфиг Capacitor (`vite.android.config.ts`, `capacitor.config.ts`, `tsconfig.json`)**:
+  - Создан `vite.android.config.ts` (отдельно от `electron.vite.config.ts`): `@vitejs/plugin-react`, `root: src/renderer`, `publicDir: false`, `base: './'`, `build.outDir: out/android-web`, `build.emptyOutDir: true`, `build.assetsInlineLimit: 0` (шрифты остаются отдельными файлами для `font-src 'self'`).
+  - Создан `capacitor.config.ts`: `appId: 'com.fateqviz.app'`, `appName: 'Fateqviz'`, `webDir: 'out/android-web'`, без `server.url` и внешних origins.
+  - Оба файла добавлены в `include` в `tsconfig.json`.
+- **Зависимости, скрипты и защита Windows-упаковки (`package.json`, `package-lock.json`, `electron-builder.yml`)**:
+  - Установлены точные версии (MIT, одна мажорная ветка `9.x`) в `devDependencies`: `@capacitor/core@9.0.0`, `@capacitor/cli@9.0.0`, `@capacitor/android@9.0.0`, `@capacitor/app@9.0.2`. Проверено, что `cap add android` и `cap sync android` корректно обнаруживают `@capacitor/app@9.0.2` из `devDependencies` и прописывают `:capacitor-android` и `:capacitor-app` в `android/capacitor.settings.gradle` (поэтому пакеты Capacitor не попадают в `dependencies` и Windows `app.asar`).
+  - Сохранены `name: "fateqviz"`, `productName: "Fateqviz"`, `version: "1.0.0"`.
+  - Добавлены скрипты `"android:build": "vite build --config vite.android.config.ts"` и `"android:sync": "npm run android:build && cap sync android"`.
+  - В `electron-builder.yml` добавлены исключения `"!out/android-web/**"` и `"!android/**"`.
+- **Каркас Android-проекта (`android/`, `.gitignore`, `android/.gitignore`)**:
+  - Выполнен `npx cap add android` и `npm run android:sync`.
+  - В `android/variables.gradle` зафиксированы `minSdkVersion = 26`, `compileSdkVersion = 37` (требуется `@capacitor/android@9.0.0` и AndroidX `activity 1.13.0` / `core 1.19.1` / `webkit 1.17.1`, совпадает с локально установленным `platforms\android-37.0`), `targetSdkVersion = 35`.
+  - В `android/app/build.gradle` заданы `applicationId "com.fateqviz.app"`, `minSdkVersion rootProject.ext.minSdkVersion`, `targetSdk = rootProject.ext.targetSdkVersion`, `versionCode 1`, `versionName "1.0.0"`.
+  - Проверен `android/.gitignore` и добавлен `.idea/` в `android/.gitignore` и корневой `.gitignore`: `local.properties`, `.gradle/`, `build/`, `.idea/`, `app/src/main/assets/public` и сгенерированные конфиги не попадают в `git status`.
+  - Изменения этапа A1+ (`AndroidManifest.xml`, `App.tsx`, `TitleBar.tsx`, Android-мосты `window.fateqviz`) не затрагивались.
+- **Лицензии и уведомления (`docs/LICENSES.md`, `scripts/notices.mjs`, `THIRD-PARTY-NOTICES.md`)**:
+  - Проведен аудит `license-checker-rseidelsohn`: `500` пакетов в workspace (`MIT: 335`, `ISC: 87`, `BlueOak-1.0.0: 21`, `Apache-2.0: 21`, `BSD-3-Clause: 12`, `BSD-2-Clause: 6`, `OFL-1.1: 3`, `Unlicense: 2`, `MPL-2.0: 2`, `Python-2.0: 1`, `CC-BY-4.0: 1`, `CC-BY-3.0: 1`, `CC0-1.0: 1`, `(MIT AND CC-BY-3.0): 1`, `0BSD: 1`, `(MIT OR CC0-1.0): 1`, `WTFPL OR ISC: 1`, `(WTFPL OR MIT): 1`, `WTFPL: 1`, `UNLICENSED: 1` приватный корень `fateqviz@1.0.0`), `0` GPL/AGPL/LGPL/unknown; production-runtime сводка прежняя (`MIT: 3`, `BSD-3-Clause: 1`, `UNLICENSED: 1`).
+  - Обновлен `docs/LICENSES.md` (добавлены `@capacitor/core@9.0.0`, `@capacitor/cli@9.0.0`, `@capacitor/android@9.0.0`, `@capacitor/app@9.0.2`, `tslib@2.9.1` с датой `2026-12-02` и этапом `A0`, обновлены сводки).
+  - Обновлен `scripts/notices.mjs`: добавлены бандлируемые пакеты `@capacitor/core`, `@capacitor/android`, `@capacitor/app` (и транзитивный `tslib`, чья лицензия лежит в `LICENSE.txt`) без `@capacitor/cli`. Перегенерирован `THIRD-PARTY-NOTICES.md` (`14` пакетов, LF-only).
+- **Тесты (`tests/androidScaffold.test.ts`)**:
+  - Добавлено `7` unit-тестов каркаса A0 (viewport + CSP, `vite.android.config.ts`, `capacitor.config.ts`, точные версии и скрипты `package.json`, исключения `electron-builder.yml`, параметры Gradle и `capacitor-app`, покрытие `LICENSES.md`/`THIRD-PARTY-NOTICES.md`, отсутствие длинных тире и запрещенных брендов).
+
+## Результаты тестов и проверок (выполнено)
+- База до изменений (`npm test`, вне песочницы, т.к. в песочнице Electron завершается с кодом `2147483651`): `Test Files 29 passed (29)`, `Tests 356 passed (356)`, `30.91s` (`smoke.test.ts` `30736ms`).
+- `npm run notices` два раза подряд: `14` пакетов, побайтно идентичны (`EQUAL=True`), LF-only, `SHA-256 = 4501989D041C3A1CF3922AFBF7793D973EEF499F812F727E8B43358013C9CE82`.
+- `npm run android:build`: `0` ошибок (`180ms`), `out/android-web/`: `20` файлов, `index.html: true`, `woff2Count: 8`, `cssCount: 1`, `hasDataFont: false`, `hasRef: false`.
+- `npm run android:sync`: `0` ошибок (`Sync finished in 0.055s`), обнаружен `@capacitor/app@9.0.2`, обновлены `android/app/src/main/assets/public` и `android/capacitor.settings.gradle`.
+- Сборка debug APK в `android/` (`JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'` OpenJDK `25.0.4.1`, `ANDROID_HOME='%LOCALAPPDATA%\Android\Sdk'`, `.\gradlew.bat assembleDebug --no-daemon`, Gradle `9.8.2`, AGP `9.4.1`, вне песочницы): `BUILD SUCCESSFUL in 2m 17s` (`90 actionable tasks: 90 executed`), код `0`. Файл `android/app/build/outputs/apk/debug/app-debug.apk`: `4,976,809` байт, `SHA-256 = 0597118254AFAC3E66FF22C1B22BD38E0FBD31776C31B15F92E9083C6F9B3815`.
+- `npm run typecheck`: чисто (`0` ошибок).
+- Целевой прогон `npx vitest run tests/androidScaffold.test.ts tests/safety.test.ts tests/release.test.ts tests/identity.test.ts tests/agents.test.ts`: `Test Files 5 passed (5)`, `Tests 34 passed (34)`, `488ms`.
+- Полный Windows `npm test` три раза подряд после финальных правок (вне песочницы):
+  1. `Test Files 30 passed (30)`, `Tests 363 passed (363)`, `30.17s` (`smoke.test.ts` `29944ms`).
+  2. `Test Files 30 passed (30)`, `Tests 363 passed (363)`, `30.14s` (`smoke.test.ts` `29958ms`).
+  3. `Test Files 30 passed (30)`, `Tests 363 passed (363)`, `30.16s` (`smoke.test.ts` `29985ms`).
+- Аудит чистоты: `0` длинных тире (`\u2014`) во всех созданных и измененных файлах, `0` запрещенных брендов, `0` оставшихся процессов `electron`/`node`/`java` проекта, `git status -s` и `git diff --stat` без сборочного мусора и лишних правок; коммиты и git-бандлы не создавались.
+
+## Выполнено и только прочитано
+- Выполнено: снимок `%APPDATA%\Fateqviz` до и после, базовый `npm test`, правки `src/renderer/index.html`, `tsconfig.json`, `package.json`, `electron-builder.yml`, `.gitignore`, `scripts/notices.mjs`, `docs/LICENSES.md`, `STEP_REPORT.md`, `docs/CHECKLIST.md`, создание `vite.android.config.ts`, `capacitor.config.ts`, `tests/androidScaffold.test.ts`, установка `@capacitor/*`, генерация и настройка `android/`, аудит `license-checker-rseidelsohn`, `npm run notices` x2, `npm run android:build`, `npm run android:sync`, `.\gradlew.bat assembleDebug --no-daemon`, `npm run typecheck`, целевой `vitest`, `npm test` x3, проверка процессов и `git status`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/ANDROID-PLAN.md`, `electron.vite.config.ts`, `node_modules/@capacitor/android/capacitor/build.gradle`, `tests/safety.test.ts`, `tests/release.test.ts`, `tests/identity.test.ts`, `tests/agents.test.ts`.
+- Не проверялось: установка и запуск `android/app/build/outputs/apk/debug/app-debug.apk` на Android-эмуляторе или физическом телефоне (проверяется пользователем вручную).
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `FILE_COUNT=79`, `LIST_HASH=E2B45DD75C1221FB36E8EC4D2A0D3AE23EBE3079EC3F29CD24653EB84F2C0C8F`, `DB_SHA256=AAC6FA597119034EB2E21F96399F114433699DDA05D2DBF4A6296E9A3C0C83FA`.
+- `%APPDATA%\Fateqviz` после: `FILE_COUNT=79`, `LIST_HASH=E2B45DD75C1221FB36E8EC4D2A0D3AE23EBE3079EC3F29CD24653EB84F2C0C8F`, `DB_SHA256=AAC6FA597119034EB2E21F96399F114433699DDA05D2DBF4A6296E9A3C0C83FA`.
+- Полностью идентичны.
+
+---
+
 # Сохранение плана порта на Android (`docs/ANDROID-PLAN.md`)
 
 ## Что сделано

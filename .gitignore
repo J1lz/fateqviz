@@ -13,3 +13,4 @@ desktop.ini
 *.db-wal
 *.db-shm
 backups/
+.idea/
