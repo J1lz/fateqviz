@@ -515,4 +515,4 @@ better-sqlite3 embeds the SQLite library, which is in the public domain (https:/
 
 ## Electron and Chromium
 
-Electron and Chromium license files (LICENSE, LICENSES.chromium.html) ship with the release build next to the executable.
+Electron and Chromium license files (LICENSE.electron.txt, LICENSES.chromium.html) ship with the release build next to the executable.

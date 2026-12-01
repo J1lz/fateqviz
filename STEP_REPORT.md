@@ -1,3 +1,73 @@
+# Этап 16: релиз и Windows-установщик (Release)
+
+## Что сделано
+- **Версия и метаданные (`package.json`, `package-lock.json`, `tests/safety.test.ts`)**:
+  - Версия пакета в `package.json` повышена с `0.2.0` до `1.0.0` согласно разделу 7 `docs/PLAN.md`, добавлено поле `"author": "Evgeny Bolohovtsev"`.
+  - В `package.json` добавлены скрипты `"icon"`, `"pack"`, `"dist"`, `"smoke:packaged"`.
+  - В `tests/safety.test.ts` проверка версии обновлена на `'1.0.0'` для этапа 16.
+  - Миграции БД (`src/main/db/migrations.ts`) и `docs/NAME-CHECK.md` не изменялись.
+- **Иконка Windows из оригинального векторного логотипа (`scripts/make-icon.mjs`, `assets/icon.ico`)**:
+  - Добавлен скрипт `scripts/make-icon.mjs` без новых npm-зависимостей: использует скрытое offscreen-окно Electron с временной `userData`-папкой (`FATEQVIZ_ICON_USER_DATA`) для детерминированной растеризации `assets/logo.svg` в PNG размером 16, 32, 48, 64, 128 и 256 px и упаковки их в стандартный контейнер PNG-in-ICO.
+  - Выполнен `npm run icon`: создан `assets/icon.ico` (`30 809` байт, 6 кадров), 256 px превью визуально проверено на соответствие `assets/logo.svg` и удалено.
+- **Конфигурация NSIS-установщика (`electron-builder.yml`, `build/installer.nsh`)**:
+  - Настроен `electron-builder.yml`: `appId: com.fateqviz.app`, `productName: Fateqviz`, `copyright: "Copyright (c) 2026 Evgeny Bolohovtsev"`, `asar: true`, `asarUnpack` для `**/node_modules/better-sqlite3/**` и `**/*.node`, `npmRebuild: false` (prebuilt N-API бинарник `better-sqlite3` 13.2.0 работает в Electron 45.3.2 без пересборки).
+  - В `files` включены только `out/**/*` и `package.json`; явно исключены `docs/**`, `tests/**`, `scripts/**`, `STEP_REPORT.md`, `AGENTS.md` и `docs/design/ref-variant-a.jpg`.
+  - В `extraFiles` добавлены `THIRD-PARTY-NOTICES.md` и `LICENSE` -> `LICENSE.fateqviz.txt` (без перезаписи `LICENSE.electron.txt` и `LICENSES.chromium.html`).
+  - Настроен пользовательский NSIS-установщик без прав администратора (`oneClick: false`, `perMachine: false`, `allowElevation: false`, `allowToChangeInstallationDirectory: true`, ярлыки на рабочем столе и в меню «Пуск», `deleteAppDataOnUninstall: false`, `artifactName: "Fateqviz-Setup-${version}.exe"`, `include: build/installer.nsh`).
+  - В `build/installer.nsh` определен макрос `customUnInstall`: при тихом удалении (`IfSilent`) данные сохраняются без диалога, а при интерактивном удалении выводится `MessageBox MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2` (по умолчанию «Нет») с вопросом об удалении `$APPDATA\Fateqviz`.
+- **Smoke-проверка упакованного приложения (`scripts/smoke-packaged.mjs`)**:
+  - Проверяет наличие `dist/win-unpacked/Fateqviz.exe`, `dist/Fateqviz-Setup-1.0.0.exe` (> 10 МБ), юридических файлов (`THIRD-PARTY-NOTICES.md`, `LICENSE.fateqviz.txt`, `LICENSE.electron.txt`, `LICENSES.chromium.html`), распакованного Windows N-API бинарника `node_modules/better-sqlite3/prebuilds/win32-x64.node`, отсутствие `ref-variant-a.jpg`, `docs/`, `tests/`, `scripts/`, `STEP_REPORT.md`, `AGENTS.md` как в `dist/win-unpacked/`, так и внутри заголовка `resources/app.asar`, и запускает `Fateqviz.exe` в фазах 1 и 2 с временной `FATEQVIZ_DATA_DIR`.
+- **Документация и релизные тесты (`README.md`, `CHANGELOG.md`, `docs/PLAN.md`, `tests/release.test.ts`, `docs/CHECKLIST.md`)**:
+  - `README.md` обновлен до `1.0.0`: описание всех возможностей v1, строгий офлайн-режим, инструкция по установке и удалению `Fateqviz-Setup-1.0.0.exe`, явное предупреждение о Windows SmartScreen для неподписанной сборки, структура `%APPDATA%\Fateqviz`, полный список npm-скриптов, ссылки на лицензии и уведомления, нейтральная формулировка без имен сторонних брендов и без длинных тире.
+  - Создан `CHANGELOG.md` с разделами `1.0.0`, `0.2.0` и `0.1.0`.
+  - В `docs/PLAN.md` (раздел 4) отмечены `[x]` проверенные пункты `1, 2, 4, 5, 6, 7, 8, 9, 10`; пункт `3` оставлен неотмеченным (`[ ]`), так как в `docs/NAME-CHECK.md` сохраняются строки `NOT CHECKED` для ручной проверки пользователем.
+  - Добавлен `tests/release.test.ts` (5 тестов: `package.json`, заголовок и все 6 PNG-кадров `assets/icon.ico`, `electron-builder.yml`, `build/installer.nsh`, `README.md` и `CHANGELOG.md`).
+
+## Аудит лицензий и THIRD-PARTY-NOTICES.md
+- В `devDependencies` (и только туда) с точным пином добавлен `electron-builder` версии `26.18.0` (проверено в `node_modules/electron-builder/package.json`: `"license": "MIT"`).
+- Выполнен аудит через `license-checker-rseidelsohn`:
+  - Production (`--production --summary`): `MIT: 3` (`better-sqlite3`, `node-addon-api`, `ts-fsrs`), `BSD-3-Clause: 1` (`@open-spaced-repetition/srs-kit`), `UNLICENSED: 1` (сам корень `fateqviz@1.0.0` из-за `"private": true`, файл `LICENSE` имеет лицензию MIT).
+  - Полное дерево рабочего пространства (`445` пакетов с учетом `devDependencies`): `MIT: 294`, `ISC: 84`, `Apache-2.0: 19`, `BlueOak-1.0.0: 14`, `BSD-3-Clause: 12`, `BSD-2-Clause: 6`, `OFL-1.1: 3`, `MPL-2.0: 2` (`lightningcss`, `lightningcss-win32-x64-msvc`), `Python-2.0: 1` (`argparse`), `CC-BY-4.0: 1` (`caniuse-lite`), `CC-BY-3.0: 1` (`spdx-exceptions`), `CC0-1.0: 1` (`spdx-license-ids`), `(MIT AND CC-BY-3.0): 1` (`spdx-ranges`), `0BSD: 1` (`tslib`), `(MIT OR CC0-1.0): 1` (`type-fest`), `WTFPL OR ISC: 1` (`sanitize-filename`), `(WTFPL OR MIT): 1` (`utf8-byte-length`), `WTFPL: 1` (`truncate-utf8-bytes`), `UNLICENSED: 1` (`fateqviz@1.0.0`). Пакетов с GPL, AGPL, LGPL или неизвестными лицензиями нет (`0`).
+- Таблица `docs/LICENSES.md` обновлена на дату `2026-12-01`: добавлена запись `electron-builder 26.18.0`, обновлена сводка транзитивных зависимостей и явно зафиксировано, что сборочные инструменты (`electron-builder`, `lightningcss`, `caniuse-lite`, `spdx-*` и др.) относятся только к `devDependencies` и не попадают в пакет приложения или установщик.
+- В `scripts/notices.mjs` уточнено имя файла лицензии Electron (`LICENSE.electron.txt`). Команда `npm run notices` выполнена дважды подряд: оба прогона дали побайтно идентичный `THIRD-PARTY-NOTICES.md` (10 бандл-пакетов + разделы Fonts, SQLite, Electron/Chromium), `SHA-256 = 45186CBCEBF4D2FEB0620D9610D28B4E3FB79D5D4C130281B4DDA12CC9780D50`.
+
+## Сборка установщика (`npm run dist`)
+- При первом запуске в песочнице `npm run dist` завершился ошибкой сети (`getaddrinfo ENOTFOUND github.com`), после чего был выполнен вне песочницы и завершился с кодом `0` (с загрузкой кеша `electron`, `7zip-win-x64`, `nsis-3.0.4.1`, `nsis-resources-3.4.1`). Ошибки распаковки символических ссылок `winCodeSign` не возникло, так как подпись кода не настроена (`signing is skipped`), при этом ресурсы исполняемого файла и иконка встроены штатно.
+- Итоговые артефакты в `dist/`:
+  - `dist/Fateqviz-Setup-1.0.0.exe`: `130 780 247` байт (~`124.72` МБ).
+  - `dist/win-unpacked/Fateqviz.exe`: `250 056 704` байт; метаданные проверены через `FileVersionInfo` (`ProductName=Fateqviz`, `FileVersion=1.0.0`, `ProductVersion=1.0.0.0`, встроенная иконка `IconSize=32x32`).
+  - Юридические файлы в `dist/win-unpacked/`: `THIRD-PARTY-NOTICES.md` (`23 074` байта), `LICENSE.fateqviz.txt` (`1 075` байт), `LICENSE.electron.txt` (`1 096` байт), `LICENSES.chromium.html` (`5 705 935` байт).
+  - Нативный модуль SQLite: `dist/win-unpacked/resources/app.asar.unpacked/node_modules/better-sqlite3/prebuilds/win32-x64.node`.
+  - Подтверждено отсутствие `docs/design/ref-variant-a.jpg`, `docs/`, `tests/`, `scripts/`, `STEP_REPORT.md`, `AGENTS.md` как в `dist/win-unpacked/`, так и среди `230` записей `resources/app.asar`.
+
+## Результаты тестов и проверок (выполнено)
+- База до изменений (`npm test`, вне песочницы, т.к. в песочнице Electron завершается с кодом `2147483651`): `Test Files 28 passed (28)`, `Tests 348 passed (348)`, `29.90s`.
+- `npm run typecheck`: чисто (`0` ошибок).
+- `npm run smoke:packaged` (вне песочницы, т.к. в песочнице `Fateqviz.exe` выходит с кодом `2147483651`): `smoke:packaged OK {"installerBytes":130780247,"sqliteNode":"node_modules/better-sqlite3/prebuilds/win32-x64.node","asarEntryCount":230,"phase1FailedLoads":0,"phase2FailedLoads":0,"fontsLoaded":4}`.
+- `npm run smoke:dev` (вне песочницы): `smoke:dev OK {"rootChildren":1,"fateqviz":"object","failedLoads":0,"heading":"Мои наборы","tile":{"title":"Smoke set","count":"4 карты","tiles":1}}`.
+- `npm test` три раза подряд после всех финальных кодовых правок (вне песочницы):
+  1. `Test Files 29 passed (29)`, `Tests 353 passed (353)`, `30.00s` (`smoke.test.ts` `29787ms`).
+  2. `Test Files 29 passed (29)`, `Tests 353 passed (353)`, `29.98s` (`smoke.test.ts` `29805ms`).
+  3. `Test Files 29 passed (29)`, `Tests 353 passed (353)`, `29.86s` (`smoke.test.ts` `29694ms`).
+- Дополнительно выполненные проверки:
+  - Проверен аудит длинных тире (`\u2014`) и упоминаний сторонних брендов по коду, конфигам, установщику и документации (`0` нарушений).
+  - Проверены `git status -s` (`dist/` игнорируется; новые неотслеживаемые файлы только по задаче) и список процессов Windows (`0` оставшихся процессов `electron`, `node` или `Fateqviz`, относящихся к проекту).
+
+## Выполнено и только прочитано
+- Выполнено: снимок `%APPDATA%\Fateqviz` до и после, установка `electron-builder@26.18.0`, аудит `license-checker-rseidelsohn`, `npm run notices` x2 с проверкой SHA-256, `npm run icon` и визуальная проверка 256 px превью, `npm run typecheck`, `npm run dist`, проверка версии и иконки `Fateqviz.exe`, `npm run smoke:packaged`, `npm run smoke:dev`, `npm test` (база + 3 прогона подряд), аудит длинных тире/брендов/процессов и `git status -s` / `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/NAME-CHECK.md`, `assets/logo.svg`, `.gitignore`, `tsconfig.json`, `electron.vite.config.ts`, `LICENSE`, `docs/FORMAT.md`, `scripts/smoke-dev.mjs`, `scripts/screenshots.mjs`, `tests/agents.test.ts`, `tests/design.test.ts`, `tests/identity.test.ts`, `tests/style.test.ts`, `tests/smoke.test.ts`, `src/main/index.ts`, `src/main/dataDir.ts`, `src/main/db/connection.ts`, `node_modules/better-sqlite3/*`.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `COUNT=180`, `LIST_HASH=04390DC918876BF1558CC95770CD3ED0B4514F413B7CC454E285ECDCE65A46CD`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- `%APPDATA%\Fateqviz` после: `COUNT=180`, `LIST_HASH=04390DC918876BF1558CC95770CD3ED0B4514F413B7CC454E285ECDCE65A46CD`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- Полностью идентичны.
+
+## Что осталось для ручной проверки
+- Установить `dist/Fateqviz-Setup-1.0.0.exe` в Windows (проверить экран SmartScreen, запуск установленного приложения, создание и сохранение набора после перезапуска, удаление с проверкой диалога сохранения/удаления `%APPDATA%\Fateqviz`) (`to verify by the user`).
+- Завершить оставшиеся ручные проверки товарных знаков, магазинов приложений и регистраторов доменов из `docs/NAME-CHECK.md` (пункт 3 раздела 4 `docs/PLAN.md`) перед любой публичной публикацией (`to verify by the user`).
+
+---
+
 # Этап 15a: импорт с поддержкой нейросетей (AI-friendly import)
 
 ## Что сделано

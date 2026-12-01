@@ -1,0 +1,42 @@
+appId: com.fateqviz.app
+productName: Fateqviz
+copyright: "Copyright (c) 2026 Evgeny Bolohovtsev"
+directories:
+  output: dist
+asar: true
+asarUnpack:
+  - "**/node_modules/better-sqlite3/**"
+  - "**/*.node"
+npmRebuild: false
+files:
+  - "out/**/*"
+  - "package.json"
+  - "!docs/**"
+  - "!tests/**"
+  - "!scripts/**"
+  - "!STEP_REPORT.md"
+  - "!AGENTS.md"
+  - "!docs/design/ref-variant-a.jpg"
+extraFiles:
+  - from: THIRD-PARTY-NOTICES.md
+    to: THIRD-PARTY-NOTICES.md
+  - from: LICENSE
+    to: LICENSE.fateqviz.txt
+win:
+  target:
+    - target: nsis
+      arch:
+        - x64
+  icon: assets/icon.ico
+nsis:
+  oneClick: false
+  perMachine: false
+  allowElevation: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  deleteAppDataOnUninstall: false
+  installerIcon: assets/icon.ico
+  uninstallerIcon: assets/icon.ico
+  artifactName: "Fateqviz-Setup-${version}.exe"
+  include: build/installer.nsh

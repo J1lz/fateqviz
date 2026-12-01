@@ -1,6 +1,6 @@
 # License tracking table
 
-Runtime dependencies: better-sqlite3 (and node-addon-api, which it lists) and ts-fsrs (and @open-spaced-repetition/srs-kit, which it lists). All other entries are devDependencies. The three fonts are bundled into the renderer build (latin and cyrillic subsets, no runtime network); OFL text is in each package's LICENSE file, to be copied into notices at stage 16. Check date: 2026-11-30, tool: `license-checker-rseidelsohn` and package.json/LICENSE inspection.
+Runtime dependencies: `better-sqlite3` (and `node-addon-api`, which it lists) and `ts-fsrs` (and `@open-spaced-repetition/srs-kit`, which it lists). The three `@fontsource/*` fonts and `react` / `react-dom` / `scheduler` are bundled into the renderer build (latin and cyrillic subsets, no runtime network); all other entries are build/test-only `devDependencies` that do NOT ship inside the packaged app or installer. Check date: 2026-12-01, tool: `license-checker-rseidelsohn` and `package.json`/`LICENSE` inspection.
 
 | Name | Version | Type | License | Link | Checked on | Used in stage |
 |---|---|---|---|---|---|---|
@@ -16,6 +16,7 @@ Runtime dependencies: better-sqlite3 (and node-addon-api, which it lists) and ts
 | @types/react-dom | 19.3.0 | npm | MIT | https://github.com/DefinitelyTyped/DefinitelyTyped | 2026-11-15 | 0a |
 | @vitejs/plugin-react | 6.3.0 | npm | MIT | https://github.com/vitejs/vite-plugin-react | 2026-11-15 | 0a |
 | electron | 45.3.2 | npm | MIT | https://github.com/electron/electron | 2026-11-15 | 0a |
+| electron-builder | 26.18.0 | npm, devDependency (build tool only) | MIT | https://github.com/electron-userland/electron-builder | 2026-12-01 | 16 |
 | electron-vite | 6.0.0 | npm | MIT | https://github.com/alex8088/electron-vite | 2026-11-15 | 0a |
 | license-checker-rseidelsohn | 5.0.1 | npm | BSD-3-Clause | https://github.com/RSeidelsohn/license-checker-rseidelsohn | 2026-11-15 | 0a |
 | react | 19.3.1 | npm | MIT | https://github.com/react/react | 2026-11-15 | 0a |
@@ -24,16 +25,24 @@ Runtime dependencies: better-sqlite3 (and node-addon-api, which it lists) and ts
 | vite | 8.3.8 | npm | MIT | https://github.com/vitejs/vite | 2026-11-15 | 0a |
 | vitest | 5.1.0 | npm | MIT | https://github.com/vitest-dev/vitest | 2026-11-15 | 0a |
 
-## Transitive exceptions (231 packages checked, all dev-only, none shipped yet)
-Summary: MIT 122, ISC 60, Apache-2.0 15, BlueOak-1.0.0 12, BSD-2/3-Clause 4, MPL-2.0 2, CC-BY-4.0 1, CC-BY-3.0 1, CC0-1.0 1, (MIT AND CC-BY-3.0) 1. The project itself shows UNLICENSED because package.json is private (LICENSE file is MIT).
+## Transitive exceptions (445 packages checked, dev-only tools do NOT ship)
+
+- **Production runtime (`--production --summary`):** `MIT: 3` (`better-sqlite3`, `node-addon-api`, `ts-fsrs`), `BSD-3-Clause: 1` (`@open-spaced-repetition/srs-kit`), `UNLICENSED: 1` (`fateqviz@1.0.0` itself because `package.json` is `"private": true`; the project `LICENSE` file is MIT).
+- **Renderer-bundled devDependencies:** `react`, `react-dom`, `scheduler` (all `MIT`), and `@fontsource/literata`, `@fontsource/underdog`, `@fontsource/yeseva-one` (all `OFL-1.1`). All 10 bundled packages are included in `THIRD-PARTY-NOTICES.md`.
+- **Full workspace summary (445 packages including devDependencies):** `MIT: 294`, `ISC: 84`, `Apache-2.0: 19`, `BlueOak-1.0.0: 14`, `BSD-3-Clause: 12`, `BSD-2-Clause: 6`, `OFL-1.1: 3`, `MPL-2.0: 2`, `Python-2.0: 1`, `CC-BY-4.0: 1`, `CC-BY-3.0: 1`, `CC0-1.0: 1`, `(MIT AND CC-BY-3.0): 1`, `0BSD: 1`, `(MIT OR CC0-1.0): 1`, `WTFPL OR ISC: 1`, `(WTFPL OR MIT): 1`, `WTFPL: 1`, `UNLICENSED: 1` (`fateqviz@1.0.0` private root). Zero GPL/AGPL/LGPL or unknown licenses.
+
+Build-only tools (`electron-builder` and its transitive helpers such as `sanitize-filename`, `truncate-utf8-bytes`, `utf8-byte-length`, `argparse`, `tslib`, plus Vite's `lightningcss` / `caniuse-lite` and `license-checker-rseidelsohn`'s `spdx-*`) are `devDependencies` and do NOT ship inside the packaged app or installer.
 
 | Package | License | Note |
 |---|---|---|
-| lightningcss, lightningcss-win32-x64-msvc 1.33.0 | MPL-2.0 | Pulled in by Vite. File-level copyleft, unmodified, build tool only. Decide at stage 16 whether it ships. |
-| caniuse-lite 1.0.30001826 | CC-BY-4.0 | Browser data, build tool only. Attribution goes to notices at stage 16. |
-| spdx-exceptions 2.5.0, spdx-ranges 2.1.1 | CC-BY-3.0 | License checker's own helpers, dev only. |
-| glob, minimatch, tar, lru-cache and 8 others | BlueOak-1.0.0 | Permissive, not on the plan's list but equivalent to MIT/ISC. |
+| electron-builder 26.18.0 | MIT | Dev-only packager/NSIS installer tool; does not ship in the packaged app. |
+| lightningcss, lightningcss-win32-x64-msvc 1.33.0 | MPL-2.0 | Pulled in by Vite. Build-time CSS bundler only; does not ship in the packaged app. |
+| caniuse-lite 1.0.30001826 | CC-BY-4.0 | Browser compatibility data for Vite/lightningcss. Build tool only; does not ship in the packaged app. |
+| spdx-exceptions 2.5.0, spdx-ranges 2.1.1 | CC-BY-3.0 | License checker's own helpers, dev only; do not ship. |
+| truncate-utf8-bytes 1.0.2, sanitize-filename 1.6.5, utf8-byte-length 1.0.5 | WTFPL / WTFPL OR ISC / WTFPL OR MIT | Pulled in by `electron-builder` (`devDependencies` only); do not ship. |
+| argparse 2.0.1, tslib 2.9.1 | Python-2.0, 0BSD | Build-tool transitive dependencies (`devDependencies` only); do not ship. |
+| glob, minimatch, tar, lru-cache and 10 others | BlueOak-1.0.0 | Permissive license, dev/build tools only; do not ship. |
 
-better-sqlite3 13.2.0 ships N-API prebuilt binaries (`prebuilds/`, win32-x64 among them) and embeds SQLite 3.54.1, which is public domain. The same binary loaded in plain Node 24 (Vitest) and Electron 45.3.2, so `@electron/rebuild` is not used. When the installer is built (stage 16) the `.node` file must be unpacked from asar.
+`better-sqlite3` 13.2.0 ships N-API prebuilt binaries (`prebuilds/win32-x64.node`) and embeds SQLite 3.54.1, which is public domain. The same binary loads in plain Node 24 (Vitest) and Electron 45.3.2, so `@electron/rebuild` is not used (`npmRebuild: false` in `electron-builder.yml`). In Stage 16, `better-sqlite3` and `.node` binaries are unpacked from `app.asar` via `asarUnpack` into `resources/app.asar.unpacked/`.
 
-Electron bundles Chromium and other components under their own licenses (`LICENSES.chromium.html` in the Electron distribution). Include it in the installer at stage 16.
+Electron bundles Chromium and other components under their own licenses (`LICENSE.electron.txt` and `LICENSES.chromium.html` in the packaged app root alongside `THIRD-PARTY-NOTICES.md` and `LICENSE.fateqviz.txt`).

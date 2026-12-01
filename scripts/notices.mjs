@@ -50,7 +50,7 @@ parts.push(
 parts.push(
   '## Electron and Chromium',
   '',
-  'Electron and Chromium license files (LICENSE, LICENSES.chromium.html) ship with the release build next to the executable.',
+  'Electron and Chromium license files (LICENSE.electron.txt, LICENSES.chromium.html) ship with the release build next to the executable.',
   ''
 )
 writeFileSync(join(root, 'THIRD-PARTY-NOTICES.md'), parts.join('\n').replace(/\n+$/, '\n'))

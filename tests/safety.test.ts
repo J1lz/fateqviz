@@ -105,8 +105,8 @@ describe('offline and Electron security audit', () => {
     }
   })
 
-  it('package.json SemVer is 0.2.0 for Stage 15', () => {
+  it('package.json SemVer is 1.0.0 for Stage 16', () => {
     const pkg = JSON.parse(readFileSync(resolve(root, 'package.json'), 'utf8')) as { version: string }
-    expect(pkg.version).toBe('0.2.0')
+    expect(pkg.version).toBe('1.0.0')
   })
 })
