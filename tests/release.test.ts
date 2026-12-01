@@ -58,6 +58,43 @@ describe('Stage 16 release configuration and metadata', () => {
     expect(foundSizes).toEqual(expectedSizes)
   })
 
+  it('has exactly one master icon source (assets/icon-source.png or assets/icon-source.jpg)', () => {
+    const hasPng = existsSync(resolve(root, 'assets/icon-source.png'))
+    const hasJpg = existsSync(resolve(root, 'assets/icon-source.jpg'))
+    expect(hasPng !== hasJpg, 'Expected exactly one of assets/icon-source.png or assets/icon-source.jpg').toBe(true)
+  })
+
+  it('assets/icon-256.png and assets/icon-64.png are valid PNGs matching frames in assets/icon.ico', () => {
+    const pngSig = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
+    const ico = readFileSync(resolve(root, 'assets/icon.ico'))
+    const count = ico.readUInt16LE(4)
+    const framesBySize = new Map<number, Buffer>()
+
+    for (let i = 0; i < count; i++) {
+      const base = 6 + i * 16
+      const wByte = ico.readUInt8(base)
+      const size = wByte === 0 ? 256 : wByte
+      const bytesInRes = ico.readUInt32LE(base + 8)
+      const offset = ico.readUInt32LE(base + 12)
+      framesBySize.set(size, ico.subarray(offset, offset + bytesInRes))
+    }
+
+    for (const [rel, size] of [
+      ['assets/icon-256.png', 256],
+      ['assets/icon-64.png', 64]
+    ] as const) {
+      const pngPath = resolve(root, rel)
+      expect(existsSync(pngPath), rel).toBe(true)
+      const png = readFileSync(pngPath)
+      expect(png.subarray(0, 8).equals(pngSig), `${rel} signature`).toBe(true)
+      expect(png.readUInt32BE(16), `${rel} width`).toBe(size)
+      expect(png.readUInt32BE(20), `${rel} height`).toBe(size)
+      const icoFrame = framesBySize.get(size)
+      expect(icoFrame, `ico frame ${size}`).toBeDefined()
+      expect(png.equals(icoFrame!), `${rel} matches icon.ico ${size}px frame`).toBe(true)
+    }
+  })
+
   it('electron-builder.yml enforces per-user NSIS, unpacked better-sqlite3, no rebuild, and required legal files', () => {
     const yml = read('electron-builder.yml')
     for (const token of [
@@ -70,6 +107,10 @@ describe('Stage 16 release configuration and metadata', () => {
       'perMachine: false',
       'allowElevation: false',
       'deleteAppDataOnUninstall: false',
+      'icon: assets/icon.ico',
+      'installerIcon: assets/icon.ico',
+      'uninstallerIcon: assets/icon.ico',
+      'installerHeaderIcon: assets/icon.ico',
       'include: build/installer.nsh',
       'THIRD-PARTY-NOTICES.md',
       'LICENSE',

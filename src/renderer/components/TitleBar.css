@@ -8,6 +8,10 @@
   display: flex; align-items: center; gap: 8px;
   font-family: var(--font-display); text-transform: uppercase; letter-spacing: 0.08em; font-size: 16px;
 }
+.titlebar__logo {
+  display: block; width: 24px; height: 24px; flex: none;
+  border-radius: var(--radius-sm); border: 1.5px solid var(--color-ink); object-fit: cover;
+}
 .titlebar__deco { width: 16px; height: 16px; fill: var(--color-gold); stroke: var(--color-ink); stroke-width: 1.5; }
 .titlebar__buttons { display: flex; gap: 12px; -webkit-app-region: no-drag; }
 .tb-btn {

@@ -1,6 +1,6 @@
-// Deterministic Windows .ico generator from assets/logo.svg using headless Electron (zero extra npm deps).
+// Deterministic Windows .ico and derived PNG generator from assets/icon-source.{png,jpg} using headless Electron (zero extra npm deps).
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -9,6 +9,22 @@ import { fileURLToPath } from 'node:url'
 const SIZES = [16, 32, 48, 64, 128, 256]
 const PNG_SIG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 const root = fileURLToPath(new URL('..', import.meta.url))
+
+function resolveIconSource() {
+  const pngPath = join(root, 'assets', 'icon-source.png')
+  const jpgPath = join(root, 'assets', 'icon-source.jpg')
+  const hasPng = existsSync(pngPath)
+  const hasJpg = existsSync(jpgPath)
+
+  if (hasPng && hasJpg) {
+    throw new Error('Both assets/icon-source.png and assets/icon-source.jpg exist. Keep exactly one master icon file.')
+  }
+  if (!hasPng && !hasJpg) {
+    throw new Error('Missing master icon source: expected assets/icon-source.png or assets/icon-source.jpg.')
+  }
+
+  return hasPng ? { path: pngPath, mime: 'image/png' } : { path: jpgPath, mime: 'image/jpeg' }
+}
 
 function packIco(frames) {
   const header = Buffer.alloc(6)
@@ -66,30 +82,50 @@ async function runInElectron() {
 
   try {
     await win.loadURL('data:text/html;charset=utf-8,<!doctype html><html><body style="margin:0;background:transparent"></body></html>')
-    const svgRaw = readFileSync(join(root, 'assets', 'logo.svg'), 'utf8')
-    const frames = []
-
-    for (const size of SIZES) {
-      const sizedSvg = svgRaw.replace(/<svg\b([^>]*)>/, `<svg$1 width="${size}" height="${size}">`)
-      const svgBase64 = Buffer.from(sizedSvg, 'utf8').toString('base64')
-      const dataUrl = await win.webContents.executeJavaScript(`
-        new Promise((resolve, reject) => {
-          const img = new Image();
-          img.onload = () => {
+    const source = resolveIconSource()
+    const sourceBase64 = readFileSync(source.path).toString('base64')
+    const sourceDataUrl = `data:${source.mime};base64,${sourceBase64}`
+    const dataUrls = await win.webContents.executeJavaScript(`
+      new Promise((resolve, reject) => {
+        const img = new Image();
+        img.onload = () => {
+          const w = img.naturalWidth;
+          const h = img.naturalHeight;
+          if (!w || !h) {
+            reject(new Error('Master icon image has invalid dimensions'));
+            return;
+          }
+          const side = Math.min(w, h);
+          const sx = Math.floor((w - side) / 2);
+          const sy = Math.floor((h - side) / 2);
+          const sizes = ${JSON.stringify(SIZES)};
+          const out = {};
+          for (const size of sizes) {
             const canvas = document.createElement('canvas');
-            canvas.width = ${size};
-            canvas.height = ${size};
+            canvas.width = size;
+            canvas.height = size;
             const ctx = canvas.getContext('2d');
-            ctx.clearRect(0, 0, ${size}, ${size});
-            ctx.drawImage(img, 0, 0, ${size}, ${size});
-            resolve(canvas.toDataURL('image/png'));
-          };
-          img.onerror = () => reject(new Error('Failed to load SVG at size ${size}'));
-          img.src = 'data:image/svg+xml;base64,${svgBase64}';
-        })
-      `)
+            if (!ctx) {
+              reject(new Error('Failed to create 2D canvas context'));
+              return;
+            }
+            ctx.imageSmoothingEnabled = true;
+            ctx.imageSmoothingQuality = 'high';
+            ctx.clearRect(0, 0, size, size);
+            ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+            out[size] = canvas.toDataURL('image/png');
+          }
+          resolve({ width: w, height: h, frames: out });
+        };
+        img.onerror = () => reject(new Error('Failed to decode master icon image'));
+        img.src = ${JSON.stringify(sourceDataUrl)};
+      })
+    `)
 
-      const prefix = 'data:image/png;base64,'
+    const frames = []
+    const prefix = 'data:image/png;base64,'
+    for (const size of SIZES) {
+      const dataUrl = dataUrls?.frames?.[size]
       if (typeof dataUrl !== 'string' || !dataUrl.startsWith(prefix)) {
         throw new Error(`Unexpected data URL for size ${size}`)
       }
@@ -106,16 +142,27 @@ async function runInElectron() {
     }
 
     const ico = packIco(frames)
-    const outPath = join(root, 'assets', 'icon.ico')
-    writeFileSync(outPath, ico)
+    const icoPath = join(root, 'assets', 'icon.ico')
+    const png256Path = join(root, 'assets', 'icon-256.png')
+    const png64Path = join(root, 'assets', 'icon-64.png')
+    const frame256 = frames.find((f) => f.size === 256)
+    const frame64 = frames.find((f) => f.size === 64)
+    if (!frame256 || !frame64) {
+      throw new Error('Missing required 256 px or 64 px PNG frame')
+    }
+
+    writeFileSync(icoPath, ico)
+    writeFileSync(png256Path, frame256.png)
+    writeFileSync(png64Path, frame64.png)
 
     const previewPath = process.env['FATEQVIZ_ICON_PREVIEW']
     if (previewPath) {
-      const frame256 = frames.find((f) => f.size === 256)
-      if (frame256) writeFileSync(previewPath, frame256.png)
+      writeFileSync(previewPath, frame256.png)
     }
 
-    console.log(`icon: wrote ${outPath} (${ico.length} bytes, sizes: ${SIZES.join(', ')})`)
+    console.log(
+      `icon: source ${source.path} (${dataUrls.width}x${dataUrls.height}) -> icon.ico (${ico.length} bytes, sizes: ${SIZES.join(', ')}), icon-256.png (${frame256.png.length} bytes), icon-64.png (${frame64.png.length} bytes)`
+    )
   } finally {
     if (!win.isDestroyed()) win.destroy()
     app.quit()
@@ -128,6 +175,8 @@ if (process.versions.electron) {
     process.exit(1)
   })
 } else {
+  // Validate source before launching Electron so missing/duplicate errors fail fast and clearly.
+  resolveIconSource()
   const electronPath = createRequire(import.meta.url)('electron')
   const tmpDir = mkdtempSync(join(tmpdir(), 'fateqviz-icon-'))
   try {

@@ -144,15 +144,15 @@ async function main() {
   assert(Boolean(sqliteNode), `Missing unpacked Windows better-sqlite3 .node binary under ${unpackedResDir}`)
 
   const distUnpackedFiles = walkFiles(unpackedDir)
-  const refHitsInDir = distUnpackedFiles.filter((f) => /ref-variant-a/i.test(f.rel))
-  assert(refHitsInDir.length === 0, `Forbidden reference image found in win-unpacked: ${JSON.stringify(refHitsInDir)}`)
+  const refHitsInDir = distUnpackedFiles.filter((f) => /ref-variant-a|icon-source/i.test(f.rel))
+  assert(refHitsInDir.length === 0, `Forbidden asset found in win-unpacked: ${JSON.stringify(refHitsInDir)}`)
 
   const asarPath = join(unpackedDir, 'resources', 'app.asar')
   assert(existsSync(asarPath), `Missing ${asarPath}`)
   const asarEntries = listAsarEntries(asarPath)
   const forbiddenAsar = asarEntries.filter(
     (e) =>
-      /ref-variant-a/i.test(e) ||
+      /ref-variant-a|icon-source/i.test(e) ||
       e.startsWith('docs/') ||
       e.startsWith('tests/') ||
       e.startsWith('scripts/') ||
@@ -162,6 +162,14 @@ async function main() {
   assert(forbiddenAsar.length === 0, `Forbidden entries inside app.asar: ${JSON.stringify(forbiddenAsar)}`)
   assert(asarEntries.includes('out/main/index.js'), 'Missing out/main/index.js in app.asar')
   assert(asarEntries.includes('out/renderer/index.html'), 'Missing out/renderer/index.html in app.asar')
+  assert(
+    asarEntries.some((e) => /^out\/main\/.*icon-256.*\.png$/i.test(e)),
+    'Missing bundled main icon-256 PNG in app.asar'
+  )
+  assert(
+    asarEntries.some((e) => /^out\/renderer\/.*icon-64.*\.png$/i.test(e)),
+    'Missing bundled renderer icon-64 PNG in app.asar'
+  )
 
   const dataDir = mkdtempSync(join(tmpdir(), 'fateqviz-packaged-smoke-'))
   try {

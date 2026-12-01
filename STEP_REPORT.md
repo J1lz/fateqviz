@@ -1,3 +1,62 @@
+# Этап 16a: замена иконки приложения, установщика и заголовка окна
+
+## Что сделано
+- **Исходная иконка и генератор (`assets/icon-source.png`, `scripts/make-icon.mjs`, `assets/icon.ico`, `assets/icon-256.png`, `assets/icon-64.png`)**:
+  - Размещенный пользователем мастер-файл (`assets/Наклонённая карточка с вопросом и золотым кольцом.png`, `1254x1254`, `1 347 123` байт) переименован в `assets/icon-source.png`.
+  - Скрипт `scripts/make-icon.mjs` переведен с `assets/logo.svg` на автоопределение ровно одного мастер-файла (`assets/icon-source.png` или `assets/icon-source.jpg`) с явной ошибкой при отсутствии обоих или наличии сразу двух. Сохранен запуск через headless Electron с временной `userData`-папкой `FATEQVIZ_ICON_USER_DATA` (без доступа к `%APPDATA%\Fateqviz`), без добавления npm-зависимостей.
+  - Реализована центрированная квадратная обрезка и сглаженное масштабирование (`imageSmoothingEnabled = true`, `imageSmoothingQuality = 'high'`) в PNG-кадры `[16, 32, 48, 64, 128, 256]` px.
+  - Командой `npm run icon` сгенерированы:
+    - `assets/icon.ico`: `115 588` байт (6 валидных PNG-кадров `16, 32, 48, 64, 128, 256` px);
+    - `assets/icon-256.png`: `80 065` байт (`256x256` PNG, побайтно совпадает с 256 px кадром в `assets/icon.ico`);
+    - `assets/icon-64.png`: `6 752` байта (`64x64` PNG, побайтно совпадает с 64 px кадром в `assets/icon.ico`).
+  - Оба сгенерированных PNG (`assets/icon-256.png` и `assets/icon-64.png`) визуально проверены: наклонная серая карточка с крапинками, знаком `?` и золотым кольцом отображается чисто, без обрезаний и артефактов.
+  - `assets/logo.svg` оставлен без изменений (`tests/identity.test.ts` проходит полностью без ослабления проверок).
+- **Заголовок окна (`src/renderer/css.d.ts`, `src/renderer/components/TitleBar.tsx`, `src/renderer/components/TitleBar.css`)**:
+  - В `src/renderer/css.d.ts` добавлены объявления `declare module '*.png'` и `declare module '*.png?asset'`.
+  - В `src/renderer/components/TitleBar.tsx` импортирован компактный `assets/icon-64.png` для `<img data-testid="logo" width={24} height={24} draggable={false} alt="" />`.
+  - В `src/renderer/components/TitleBar.css` добавлен класс `.titlebar__logo` с рамкой и скруглением строго через токены `--radius-sm` и `--color-ink` (без raw hex и без переходов/анимаций).
+- **Иконка окна в runtime (`src/main/index.ts`)**:
+  - Подключен `assets/icon-256.png?asset` (при сборке `electron-vite` упаковывается в `out/main/chunks/icon-256-C2tZ4-9Z.png` размером `80.06 kB`, без попадания `assets/icon-source.png` в `out/` или `app.asar`).
+  - В `createWindow()` добавлена загрузка `nativeImage.createFromBuffer(readFileSync(appIconPath))` с проверкой `!img.isEmpty()` и передачей в `new BrowserWindow({ ..., icon })`, что работает одинаково в `npm run dev` и внутри `app.asar`.
+- **Конфигурация NSIS, тесты и smoke (`electron-builder.yml`, `tests/release.test.ts`, `scripts/smoke-packaged.mjs`)**:
+  - В `electron-builder.yml` сохранены `win.icon`, `nsis.installerIcon`, `nsis.uninstallerIcon: assets/icon.ico`, добавлены `nsis.installerHeaderIcon: assets/icon.ico` и явное исключение `"!assets/icon-source.*"`.
+  - В `tests/release.test.ts` добавлены 2 новых теста (всего `7`): проверка наличия ровно одного мастер-файла `assets/icon-source.{png,jpg}`, проверка валидности PNG-сигнатур/IHDR-размеров `assets/icon-256.png` и `assets/icon-64.png` и побайтового совпадения с кадрами `assets/icon.ico`, а также проверка всех 4 иконок в `electron-builder.yml`.
+  - В `scripts/smoke-packaged.mjs` добавлена проверка отсутствия `icon-source` в `dist/win-unpacked/` и `resources/app.asar`, а также проверка наличия собранных `out/main/...icon-256...png` и `out/renderer/...icon-64...png` внутри `app.asar`.
+  - Файлы `package.json`, `package-lock.json`, `THIRD-PARTY-NOTICES.md`, `src/main/db/migrations.ts` и `assets/logo.svg` не изменялись.
+
+## Сборка установщика и проверка встроенных иконок
+- `npm run dist` (вне песочницы, т.к. в песочнице `electron-builder` падает с `getaddrinfo ENOTFOUND github.com`): успешно, код `0`.
+- Проверка исполняемых файлов и извлечение иконок через PowerShell (`System.Drawing.Icon.ExtractAssociatedIcon`, визуальная проверка сохраненных PNG):
+  - `dist/win-unpacked/Fateqviz.exe`: `250 135 552` байта, `ProductName=Fateqviz`, `FileVersion=1.0.0`, `IconSize=32x32` (визуально подтверждена новая иконка с наклонной карточкой и золотым кольцом).
+  - `dist/Fateqviz-Setup-1.0.0.exe`: `131 208 455` байт (~`125.13` МБ), `ProductName=Fateqviz`, `FileVersion=1.0.0`, `IconSize=32x32` (визуально подтверждена новая иконка).
+
+## Результаты тестов и проверок (выполнено)
+- База до изменений (`npm test`, вне песочницы, т.к. в песочнице Electron завершается с кодом `2147483651`): `Test Files 29 passed (29)`, `Tests 353 passed (353)`, `30.14s` (`smoke.test.ts` `29967ms`).
+- `npm run icon` (вне песочницы): успешно (`1254x1254 -> icon.ico 115588 B, icon-256.png 80065 B, icon-64.png 6752 B`).
+- `npm run typecheck`: чисто (`0` ошибок).
+- `npm run smoke:packaged` (вне песочницы): `smoke:packaged OK {"installerBytes":131208455,"sqliteNode":"node_modules/better-sqlite3/prebuilds/win32-x64.node","asarEntryCount":231,"phase1FailedLoads":0,"phase2FailedLoads":0,"fontsLoaded":4}`.
+- `npm run smoke:dev` (вне песочницы): `smoke:dev OK {"rootChildren":1,"fateqviz":"object","failedLoads":0,"heading":"Мои наборы","tile":{"title":"Smoke set","count":"4 карты","tiles":1}}`.
+- `npm run screenshots` (вне песочницы): успешно (`failedLoads: 0`, `logo: true`, `tiles: 7`). Визуально проверены обновленные `docs/design/screens/stage2-home.png` и `docs/design/screens/stage13-home-dark.png` (`1000x700`): иконка в `TitleBar` четкая, с ровной рамкой в светлой и темной темах.
+- `npm test` три раза подряд после финальных правок (вне песочницы):
+  1. `Test Files 29 passed (29)`, `Tests 355 passed (355)`, `30.09s` (`smoke.test.ts` `29921ms`).
+  2. `Test Files 29 passed (29)`, `Tests 355 passed (355)`, `30.07s` (`smoke.test.ts` `29865ms`).
+  3. `Test Files 29 passed (29)`, `Tests 355 passed (355)`, `29.95s` (`smoke.test.ts` `29777ms`).
+- Аудит чистоты: `0` длинных тире (`\u2014`) в измененных файлах, `0` оставшихся процессов `electron`/`node`/`Fateqviz`, коммиты и git-бандлы не создавались, `git status -s` и `git diff --stat` строго в рамках задачи.
+
+## Выполнено и только прочитано
+- Выполнено: снимок `%APPDATA%\Fateqviz` до и после, базовый `npm test`, переименование мастер-иконки в `assets/icon-source.png`, `npm run icon` и визуальная проверка `icon-256.png`/`icon-64.png`, `npm run typecheck`, `npm run build`, целевые unit-тесты (`release`, `identity`, `style`, `safety`), `npm run dist`, извлечение и визуальная проверка встроенных иконок `Fateqviz.exe` и `Fateqviz-Setup-1.0.0.exe`, `npm run smoke:packaged`, `npm run smoke:dev`, `npm run screenshots` и визуальная проверка `stage2-home.png`/`stage13-home-dark.png`, `npm test` x3 подряд, аудит длинных тире, процессов и `git status`/`git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/CHECKLIST.md`, `package.json`, `electron.vite.config.ts`, `tsconfig.json`, `node_modules/electron-vite/node.d.ts`, `tests/identity.test.ts`, `tests/style.test.ts`, `tests/smoke.test.ts`, `src/main/smoke.ts`, `scripts/screenshots.mjs`.
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `COUNT=180`, `LIST_HASH=B857827C8BA314CD75B1B3FF2D651B6314DE3FB859FF97399DECE6589EA82369`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- `%APPDATA%\Fateqviz` после: `COUNT=180`, `LIST_HASH=B857827C8BA314CD75B1B3FF2D651B6314DE3FB859FF97399DECE6589EA82369`, `DB_SHA256=BA5616B4F4F052462BB73836BCB88D75E235577BCB4AB7E244B07C2BE89947B4`.
+- Полностью идентичны.
+
+## Что осталось для ручной проверки
+- Проверить отображение новой иконки у `dist/Fateqviz-Setup-1.0.0.exe` в Проводнике Windows (при необходимости обновить кеш иконок Windows) и в заголовке мастера установки NSIS, а также иконку окна/панели задач и ярлыков после установки (`to verify by the user`).
+
+---
+
 # Этап 16: релиз и Windows-установщик (Release)
 
 ## Что сделано

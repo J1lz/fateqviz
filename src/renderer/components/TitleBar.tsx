@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import logoUrl from '../../../assets/logo.svg'
+import logoUrl from '../../../assets/icon-64.png'
 import { useI18n } from '../i18n'
 import './TitleBar.css'
 
@@ -24,7 +24,7 @@ export function TitleBar() {
   return (
     <header className="titlebar" data-testid="titlebar" onDoubleClick={api.toggleMaximize}>
       <div className="titlebar__title">
-        <img src={logoUrl} alt="" width={24} height={24} draggable={false} data-testid="logo" />
+        <img className="titlebar__logo" src={logoUrl} alt="" width={24} height={24} draggable={false} data-testid="logo" />
         <span>{t.appTitle}</span>
         <Star />
       </div>

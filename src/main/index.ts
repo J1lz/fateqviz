@@ -1,5 +1,7 @@
-import { app, BrowserWindow, clipboard, ipcMain, protocol, session } from 'electron'
+import { app, BrowserWindow, clipboard, ipcMain, nativeImage, protocol, session } from 'electron'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import appIconPath from '../../assets/icon-256.png?asset'
 import { APP_NAME } from '../shared/appName'
 import type { Result } from '../shared/dbTypes'
 import { MEDIA_PROTOCOL } from '../shared/media'
@@ -38,7 +40,17 @@ try {
   process.exit(2)
 }
 
+function loadAppIcon() {
+  try {
+    const img = nativeImage.createFromBuffer(readFileSync(appIconPath))
+    return img.isEmpty() ? undefined : img
+  } catch {
+    return undefined
+  }
+}
+
 function createWindow(): void {
+  const icon = loadAppIcon()
   const win = new BrowserWindow({
     width: 1000,
     height: 700,
@@ -48,6 +60,7 @@ function createWindow(): void {
     frame: false,
     backgroundColor: '#D8C29A',
     title: APP_NAME,
+    icon,
     show: !smoke,
     webPreferences: {
       preload: join(__dirname, '../preload/index.js'),
