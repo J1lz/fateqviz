@@ -2503,6 +2503,16 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
         selectHeight: number
         flatPaper: boolean
       } | null = null
+      let importPage: {
+        noHorizOverflow: boolean
+        minControlHeight: number
+        flatPaper: boolean
+      } | null = null
+      let backupDialog: {
+        inViewport: boolean
+        noHorizOverflow: boolean
+        minBtnHeight: number
+      } | null = null
 
       if (includeFullStudy) {
         // Stage A4: Review mobile layout (reveal without rating, read-only)
@@ -2631,9 +2641,62 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
         await click('btn-settings-back')
         await waitFor('home')
         await homeLoaded()
+
+        // Stage A6: ImportPage mobile layout (360x800)
+        await click('btn-import')
+        await waitFor('import')
+        await importLoaded()
+        await wait(60)
+        importPage = await js(`(() => {
+          const probe = document.createElement('div')
+          probe.style.backgroundColor = 'var(--color-paper)'
+          document.body.appendChild(probe)
+          const paperRgb = getComputedStyle(probe).backgroundColor
+          probe.remove()
+
+          const controls = [
+            ...document.querySelectorAll('.import-file-btn, .import-sep__pill, .import-ai-btn, .import-submit-btn, [data-testid="import-title"], [data-testid="import-folder"]')
+          ]
+          const surfaces = [
+            document.querySelector('.import-rights'),
+            document.querySelector('[data-testid="import-title"]'),
+            document.querySelector('[data-testid="import-text"]')
+          ].filter(Boolean)
+          const flatPaper =
+            surfaces.length === 3 &&
+            surfaces.every((el) => {
+              const s = getComputedStyle(el)
+              return s.backgroundColor === paperRgb && s.backgroundImage === 'none'
+            })
+          return {
+            noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+            minControlHeight: controls.length ? Math.min(...controls.map((el) => el.getBoundingClientRect().height)) : 0,
+            flatPaper
+          }
+        })()`)
+        await click('btn-import-back')
+        await waitFor('home')
+        await homeLoaded()
+
+        // Stage A6: BackupDialog mobile layout (360x800)
+        await click('btn-backup')
+        await waitFor('dialog')
+        await wait(60)
+        backupDialog = await js(`(() => {
+          const dlg = document.querySelector('[data-testid="dialog"]')
+          const r = dlg ? dlg.getBoundingClientRect() : null
+          const btns = [...document.querySelectorAll('.eb-option__btn, [data-testid="btn-backup-close"]')]
+          return {
+            inViewport: !!r && r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1,
+            noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+            minBtnHeight: btns.length ? Math.min(...btns.map((el) => el.getBoundingClientRect().height)) : 0
+          }
+        })()`)
+        await click('btn-backup-close')
+        await gone('dialog')
       }
 
-      return { home, newSetDialog, editor, confirmDialog, flashcards, flashcardsSwipe, match, learn, test, review, stats, settings }
+      return { home, newSetDialog, editor, confirmDialog, flashcards, flashcardsSwipe, match, learn, test, review, stats, settings, importPage, backupDialog }
     }
 
     const mobileAttachedHere = !wc.debugger.isAttached()

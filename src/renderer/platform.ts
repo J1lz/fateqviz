@@ -1,16 +1,11 @@
 import { App } from '@capacitor/app'
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core'
+import { createAndroidBackupApi, createAndroidCopyText } from '../android/backupBridge'
 import { createAndroidDbApi } from '../android/dbBridge'
 import { createAndroidMediaApi } from '../android/mediaBridge'
 import { createAndroidTtsApi } from '../android/ttsBridge'
-import type { BackupApi, DbApi, MediaApi, Result, TtsApi } from '../shared/dbTypes'
+import type { BackupApi, DbApi, MediaApi, TtsApi } from '../shared/dbTypes'
 import type { AppPlatform, FateqvizApi } from './global'
-
-const ANDROID_STUB_ERROR = 'Android storage is not initialized yet'
-
-function androidStubFail<T>(): Promise<Result<T>> {
-  return Promise.resolve({ ok: false, error: ANDROID_STUB_ERROR })
-}
 
 function isCapacitorAndroid(): boolean {
   try {
@@ -22,17 +17,10 @@ function isCapacitorAndroid(): boolean {
 
 function createAndroidBootstrapApi(): FateqvizApi {
   const db: DbApi = createAndroidDbApi()
-
-  const backup: BackupApi = {
-    exportSet: () => androidStubFail(),
-    createBackup: () => androidStubFail(),
-    inspectBackup: () => androidStubFail(),
-    restoreBackup: () => androidStubFail(),
-    cancelRestore: () => androidStubFail()
-  }
-
+  const backup: BackupApi = createAndroidBackupApi(db)
   const media: MediaApi = createAndroidMediaApi()
   const tts: TtsApi = createAndroidTtsApi()
+  const copyText = createAndroidCopyText()
 
   return {
     platform: 'android',
@@ -40,7 +28,7 @@ function createAndroidBootstrapApi(): FateqvizApi {
     backup,
     media,
     tts,
-    copyText: () => androidStubFail(),
+    copyText,
     minimize: () => {},
     toggleMaximize: () => {},
     close: () => {},

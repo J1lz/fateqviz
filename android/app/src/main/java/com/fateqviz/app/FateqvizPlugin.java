@@ -1,8 +1,14 @@
 package com.fateqviz.app;
 
+import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
+import android.database.Cursor;
 import android.net.Uri;
+import android.provider.OpenableColumns;
 import android.util.Log;
 import androidx.activity.result.ActivityResult;
 import androidx.activity.result.PickVisualMediaRequest;
@@ -14,10 +20,16 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import java.io.File;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.AbstractMap;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -29,21 +41,26 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Capacitor plugin exposing Fateqviz local SQLite, card media, and offline TTS operations.
- * Database and media file operations execute sequentially on the DB executor; TTS runs on a
- * dedicated separate executor so speaking never blocks SQLite queries.
+ * Capacitor plugin exposing Fateqviz local SQLite, card media, offline TTS, SAF backup/export,
+ * and native clipboard operations.
+ * Database, media, and backup I/O operations execute sequentially on the DB executor; TTS runs on
+ * a dedicated separate executor so speaking never blocks SQLite queries.
  */
 @CapacitorPlugin(name = "Fateqviz")
 public class FateqvizPlugin extends Plugin {
 
     private static final String TAG = "FateqvizPlugin";
     private static final int MAX_TTS_TEXT_LENGTH = 5000;
+    private static final int MAX_COPY_TEXT_LENGTH = 20_000;
+    private static final int MAX_EXPORT_TEXT_BYTES = 20 * 1024 * 1024;
+    private static final int MAX_DEFAULT_NAME_LENGTH = 200;
 
     private ExecutorService executor;
     private ExecutorService ttsExecutor;
     private FateqvizDb db;
     private FateqvizTts tts;
     private final AtomicBoolean pickerInFlight = new AtomicBoolean(false);
+    private final FateqvizBackup.PendingRestoreStore pendingRestores = new FateqvizBackup.PendingRestoreStore();
 
     private static final class UnknownOperationException extends RuntimeException {
 
@@ -61,6 +78,7 @@ public class FateqvizPlugin extends Plugin {
     @Override
     protected void handleOnDestroy() {
         pickerInFlight.set(false);
+        pendingRestores.clearAll();
 
         ExecutorService ttsExec = ttsExecutor;
         if (ttsExec != null) {
@@ -441,6 +459,470 @@ public class FateqvizPlugin extends Plugin {
             Log.e(TAG, "ttsStop rejected", e);
             resolveError(call, "TTS error");
         }
+    }
+
+    @PluginMethod
+    public void backupSaveTextFile(PluginCall call) {
+        Object rawName = call.getData().opt("defaultName");
+        Object rawMime = call.getData().opt("mimeType");
+        Object rawContent = call.getData().opt("content");
+        if (!(rawName instanceof String) || !isValidExportFileName((String) rawName)) {
+            resolveError(call, "Invalid export file name");
+            return;
+        }
+        if (!(rawMime instanceof String) || (!"text/csv".equals(rawMime) && !"application/json".equals(rawMime))) {
+            resolveError(call, "Invalid export mime type");
+            return;
+        }
+        if (!(rawContent instanceof String) || ((String) rawContent).isEmpty()) {
+            resolveError(call, "Export content must not be empty");
+            return;
+        }
+        byte[] utf8 = ((String) rawContent).getBytes(StandardCharsets.UTF_8);
+        if (utf8.length > MAX_EXPORT_TEXT_BYTES) {
+            resolveError(call, "Export file is too large");
+            return;
+        }
+        ExecutorService exec = executor;
+        if (exec == null || exec.isShutdown()) {
+            resolveError(call, "Backup error");
+            return;
+        }
+        if (!pickerInFlight.compareAndSet(false, true)) {
+            resolveError(call, "Backup error");
+            return;
+        }
+
+        final String defaultName = (String) rawName;
+        final String mimeType = (String) rawMime;
+        getBridge().executeOnMainThread(() -> {
+            try {
+                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType(mimeType);
+                intent.putExtra(Intent.EXTRA_TITLE, defaultName);
+                startActivityForResult(call, intent, "onSaveTextFileResult");
+            } catch (Exception e) {
+                pickerInFlight.set(false);
+                Log.e(TAG, "Failed to launch SAF export picker", e);
+                resolveError(call, "Backup error");
+            }
+        });
+    }
+
+    @ActivityCallback
+    private void onSaveTextFileResult(PluginCall call, ActivityResult result) {
+        pickerInFlight.set(false);
+        if (call == null) {
+            return;
+        }
+        Uri uri = extractSafUri(result);
+        if (uri == null) {
+            JSObject data = new JSObject();
+            data.put("canceled", true);
+            resolveOk(call, data);
+            call.release(getBridge());
+            return;
+        }
+
+        String defaultName = call.getString("defaultName", "fateqviz-set.json");
+        String content = call.getString("content");
+        if (content == null || content.isEmpty()) {
+            resolveError(call, "Export content must not be empty");
+            call.release(getBridge());
+            return;
+        }
+
+        ExecutorService exec = executor;
+        if (exec == null || exec.isShutdown()) {
+            resolveError(call, "Backup error");
+            call.release(getBridge());
+            return;
+        }
+
+        final Context appContext = getContext().getApplicationContext();
+        try {
+            exec.execute(() -> {
+                try {
+                    byte[] bytes = content.getBytes(StandardCharsets.UTF_8);
+                    ContentResolver resolver = appContext.getContentResolver();
+                    try (OutputStream out = openWriteStream(resolver, uri)) {
+                        out.write(bytes);
+                        out.flush();
+                    }
+                    String fileName = queryDisplayName(resolver, uri, defaultName);
+                    JSObject data = new JSObject();
+                    data.put("canceled", false);
+                    data.put("fileName", fileName);
+                    resolveOk(call, data);
+                } catch (Exception e) {
+                    Log.e(TAG, "onSaveTextFileResult failed", e);
+                    resolveError(call, "Backup error");
+                } finally {
+                    call.release(getBridge());
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            Log.e(TAG, "onSaveTextFileResult rejected", e);
+            resolveError(call, "Backup error");
+            call.release(getBridge());
+        }
+    }
+
+    @PluginMethod
+    public void backupCreateBackup(PluginCall call) {
+        ExecutorService exec = executor;
+        if (exec == null || exec.isShutdown()) {
+            resolveError(call, "Backup error");
+            return;
+        }
+        if (!pickerInFlight.compareAndSet(false, true)) {
+            resolveError(call, "Backup error");
+            return;
+        }
+
+        final String defaultName = FateqvizBackup.defaultBackupFileName();
+        getBridge().executeOnMainThread(() -> {
+            try {
+                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("application/zip");
+                intent.putExtra(Intent.EXTRA_TITLE, defaultName);
+                startActivityForResult(call, intent, "onCreateBackupResult");
+            } catch (Exception e) {
+                pickerInFlight.set(false);
+                Log.e(TAG, "Failed to launch SAF backup creator", e);
+                resolveError(call, "Backup error");
+            }
+        });
+    }
+
+    @ActivityCallback
+    private void onCreateBackupResult(PluginCall call, ActivityResult result) {
+        pickerInFlight.set(false);
+        if (call == null) {
+            return;
+        }
+        Uri uri = extractSafUri(result);
+        if (uri == null) {
+            JSObject data = new JSObject();
+            data.put("canceled", true);
+            resolveOk(call, data);
+            call.release(getBridge());
+            return;
+        }
+
+        ExecutorService exec = executor;
+        if (exec == null || exec.isShutdown()) {
+            resolveError(call, "Backup error");
+            call.release(getBridge());
+            return;
+        }
+
+        final Context appContext = getContext().getApplicationContext();
+        final String fallbackName = FateqvizBackup.defaultBackupFileName();
+        try {
+            exec.execute(() -> {
+                try {
+                    FateqvizBackup.CreateBackupPackageResult pkg = FateqvizBackup.createBackupPackage(
+                        ensureDb(),
+                        appContext
+                    );
+                    ContentResolver resolver = appContext.getContentResolver();
+                    try (OutputStream out = openWriteStream(resolver, uri)) {
+                        out.write(pkg.zipBytes);
+                        out.flush();
+                    }
+                    String fileName = queryDisplayName(resolver, uri, fallbackName);
+                    JSObject data = new JSObject();
+                    data.put("canceled", false);
+                    data.put("fileName", fileName);
+                    data.put("folders", pkg.summary.folders);
+                    data.put("sets", pkg.summary.sets);
+                    data.put("cards", pkg.summary.cards);
+                    data.put("mediaFiles", pkg.summary.mediaFiles);
+                    resolveOk(call, data);
+                } catch (FateqvizZip.InvalidZipException | FateqvizBackup.BackupValidationException e) {
+                    String msg = e.getMessage();
+                    resolveError(call, msg != null && !msg.isEmpty() ? msg : "Backup error");
+                } catch (Exception e) {
+                    Log.e(TAG, "onCreateBackupResult failed", e);
+                    resolveError(call, "Backup error");
+                } finally {
+                    call.release(getBridge());
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            Log.e(TAG, "onCreateBackupResult rejected", e);
+            resolveError(call, "Backup error");
+            call.release(getBridge());
+        }
+    }
+
+    @PluginMethod
+    public void backupInspectBackup(PluginCall call) {
+        ExecutorService exec = executor;
+        if (exec == null || exec.isShutdown()) {
+            resolveError(call, "Backup error");
+            return;
+        }
+        if (!pickerInFlight.compareAndSet(false, true)) {
+            resolveError(call, "Backup error");
+            return;
+        }
+
+        getBridge().executeOnMainThread(() -> {
+            try {
+                Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                intent.addCategory(Intent.CATEGORY_OPENABLE);
+                intent.setType("*/*");
+                startActivityForResult(call, intent, "onInspectBackupResult");
+            } catch (Exception e) {
+                pickerInFlight.set(false);
+                Log.e(TAG, "Failed to launch SAF backup picker", e);
+                resolveError(call, "Backup error");
+            }
+        });
+    }
+
+    @ActivityCallback
+    private void onInspectBackupResult(PluginCall call, ActivityResult result) {
+        pickerInFlight.set(false);
+        if (call == null) {
+            return;
+        }
+        Uri uri = extractSafUri(result);
+        if (uri == null) {
+            JSObject data = new JSObject();
+            data.put("canceled", true);
+            resolveOk(call, data);
+            call.release(getBridge());
+            return;
+        }
+
+        ExecutorService exec = executor;
+        if (exec == null || exec.isShutdown()) {
+            resolveError(call, "Backup error");
+            call.release(getBridge());
+            return;
+        }
+
+        final Context appContext = getContext().getApplicationContext();
+        try {
+            exec.execute(() -> {
+                try {
+                    ContentResolver resolver = appContext.getContentResolver();
+                    byte[] zipBytes;
+                    try (InputStream in = resolver.openInputStream(uri)) {
+                        if (in == null) {
+                            throw new FateqvizBackup.BackupValidationException("Selected backup path is not a file");
+                        }
+                        zipBytes = FateqvizBackup.readBoundedZip(in);
+                    }
+                    FateqvizBackup.InspectedBackup inspected = FateqvizBackup.inspectBackupZip(
+                        zipBytes,
+                        FateqvizDb.SCHEMA_VERSION
+                    );
+                    String token = pendingRestores.store(appContext.getCacheDir(), zipBytes);
+                    String fileName = queryDisplayName(resolver, uri, "backup.zip");
+
+                    JSObject summary = new JSObject();
+                    summary.put("folders", inspected.summary.folders);
+                    summary.put("sets", inspected.summary.sets);
+                    summary.put("cards", inspected.summary.cards);
+                    summary.put("mediaFiles", inspected.summary.mediaFiles);
+                    summary.put("exportedAt", inspected.summary.exportedAt);
+                    summary.put("schemaVersion", inspected.summary.schemaVersion);
+
+                    JSObject data = new JSObject();
+                    data.put("canceled", false);
+                    data.put("fileName", fileName);
+                    data.put("token", token);
+                    data.put("summary", summary);
+                    resolveOk(call, data);
+                } catch (FateqvizZip.InvalidZipException | FateqvizBackup.BackupValidationException e) {
+                    String msg = e.getMessage();
+                    resolveError(call, msg != null && !msg.isEmpty() ? msg : "Backup error");
+                } catch (Exception e) {
+                    Log.e(TAG, "onInspectBackupResult failed", e);
+                    resolveError(call, "Backup error");
+                } finally {
+                    call.release(getBridge());
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            Log.e(TAG, "onInspectBackupResult rejected", e);
+            resolveError(call, "Backup error");
+            call.release(getBridge());
+        }
+    }
+
+    @PluginMethod
+    public void backupRestoreBackup(PluginCall call) {
+        Object rawToken = call.getData().opt("token");
+        if (!(rawToken instanceof String) || !FateqvizBackup.TOKEN_RE.matcher((String) rawToken).matches()) {
+            resolveError(call, "Invalid restore token");
+            return;
+        }
+        final String token = (String) rawToken;
+        ExecutorService exec = executor;
+        if (exec == null || exec.isShutdown()) {
+            resolveError(call, "Backup error");
+            return;
+        }
+        final Context appContext = getContext().getApplicationContext();
+        try {
+            exec.execute(() -> {
+                File pendingFile = pendingRestores.consume(token);
+                if (pendingFile == null || !pendingFile.isFile()) {
+                    resolveError(call, "Restore session expired or invalid");
+                    return;
+                }
+                try {
+                    byte[] zipBytes = FateqvizBackup.readFileBounded(pendingFile);
+                    FateqvizBackup.BackupCounts counts = FateqvizBackup.restoreBackupZip(
+                        ensureDb(),
+                        appContext,
+                        zipBytes
+                    );
+                    JSObject data = new JSObject();
+                    data.put("folders", counts.folders);
+                    data.put("sets", counts.sets);
+                    data.put("cards", counts.cards);
+                    data.put("mediaFiles", counts.mediaFiles);
+                    resolveOk(call, data);
+                } catch (FateqvizZip.InvalidZipException | FateqvizBackup.BackupValidationException e) {
+                    String msg = e.getMessage();
+                    resolveError(call, msg != null && !msg.isEmpty() ? msg : "Backup error");
+                } catch (Exception e) {
+                    Log.e(TAG, "backupRestoreBackup failed", e);
+                    resolveError(call, "Backup error");
+                } finally {
+                    //noinspection ResultOfMethodCallIgnored
+                    pendingFile.delete();
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            Log.e(TAG, "backupRestoreBackup rejected", e);
+            resolveError(call, "Backup error");
+        }
+    }
+
+    @PluginMethod
+    public void backupCancelRestore(PluginCall call) {
+        Object rawToken = call.getData().opt("token");
+        final String token = rawToken instanceof String ? (String) rawToken : null;
+        ExecutorService exec = executor;
+        if (exec == null || exec.isShutdown()) {
+            if (token != null && !token.isEmpty() && token.length() <= 128) {
+                pendingRestores.cancel(token);
+            }
+            resolveOk(call, null);
+            return;
+        }
+        try {
+            exec.execute(() -> {
+                try {
+                    if (token != null && !token.isEmpty() && token.length() <= 128) {
+                        pendingRestores.cancel(token);
+                    }
+                    resolveOk(call, null);
+                } catch (Exception e) {
+                    Log.e(TAG, "backupCancelRestore failed", e);
+                    resolveError(call, "Backup error");
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            if (token != null && !token.isEmpty() && token.length() <= 128) {
+                pendingRestores.cancel(token);
+            }
+            resolveOk(call, null);
+        }
+    }
+
+    @PluginMethod
+    public void copyText(PluginCall call) {
+        Object rawText = call.getData().opt("text");
+        if (!(rawText instanceof String)) {
+            resolveError(call, "Invalid input");
+            return;
+        }
+        final String text = (String) rawText;
+        if (text.isEmpty() || text.length() > MAX_COPY_TEXT_LENGTH) {
+            resolveError(call, "Invalid input");
+            return;
+        }
+
+        getBridge().executeOnMainThread(() -> {
+            try {
+                ClipboardManager cm = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+                if (cm == null) {
+                    resolveError(call, "Clipboard error");
+                    return;
+                }
+                cm.setPrimaryClip(ClipData.newPlainText("Fateqviz", text));
+                resolveOk(call, true);
+            } catch (Exception e) {
+                Log.e(TAG, "copyText failed", e);
+                resolveError(call, "Clipboard error");
+            }
+        });
+    }
+
+    private static Uri extractSafUri(ActivityResult result) {
+        if (result == null || result.getResultCode() != Activity.RESULT_OK) {
+            return null;
+        }
+        Intent data = result.getData();
+        return data != null ? data.getData() : null;
+    }
+
+    private static OutputStream openWriteStream(ContentResolver resolver, Uri uri) throws IOException {
+        OutputStream out;
+        try {
+            out = resolver.openOutputStream(uri, "wt");
+        } catch (IllegalArgumentException ignored) {
+            out = resolver.openOutputStream(uri);
+        }
+        if (out == null) {
+            throw new IOException("Could not open output stream for selected document");
+        }
+        return out;
+    }
+
+    private static String queryDisplayName(ContentResolver resolver, Uri uri, String fallback) {
+        try (Cursor c = resolver.query(uri, new String[] { OpenableColumns.DISPLAY_NAME }, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) {
+                String name = c.getString(0);
+                if (name != null) {
+                    String trimmed = name.trim();
+                    int slash = Math.max(trimmed.lastIndexOf('/'), trimmed.lastIndexOf('\\'));
+                    String base = slash >= 0 ? trimmed.substring(slash + 1) : trimmed;
+                    if (!base.isEmpty()) {
+                        return base;
+                    }
+                }
+            }
+        } catch (Exception ignored) {
+            // Provider may omit DISPLAY_NAME; fall back to suggested file name.
+        }
+        return fallback;
+    }
+
+    private static boolean isValidExportFileName(String name) {
+        if (name == null || name.isEmpty() || name.length() > MAX_DEFAULT_NAME_LENGTH) {
+            return false;
+        }
+        if (
+            name.indexOf('\0') >= 0
+                || name.contains("/")
+                || name.contains("\\")
+                || name.contains("..")
+        ) {
+            return false;
+        }
+        String lower = name.toLowerCase(Locale.US);
+        return (lower.endsWith(".csv") && name.length() > 4) || (lower.endsWith(".json") && name.length() > 5);
     }
 
     private static void resolveOk(PluginCall call, Object data) {

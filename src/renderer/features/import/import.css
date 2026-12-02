@@ -576,3 +576,134 @@
   color: var(--color-ink-soft);
   text-align: center;
 }
+
+:root[data-platform='android'] .import-file-btn,
+:root[data-platform='android'] .import-sep__pill,
+:root[data-platform='android'] .import-ai-btn,
+:root[data-platform='android'] .import-submit-btn,
+:root[data-platform='android'] .import-field input,
+:root[data-platform='android'] .import-field select,
+:root[data-platform='android'] .import-sep__custom,
+:root[data-platform='android'] .import-source--anki .import-file-btn,
+:root[data-platform='android'] .import-source--anki .import-sep__pill,
+:root[data-platform='android'] .import-source--anki .import-ai-btn,
+:root[data-platform='android'] .import-source--anki .import-field input,
+:root[data-platform='android'] .import-source--anki .import-field select {
+  min-height: 44px;
+}
+
+@media (max-width: 768px), (max-height: 500px) {
+  .import-file-btn,
+  .import-sep__pill,
+  .import-ai-btn,
+  .import-submit-btn,
+  .import-field input,
+  .import-field select,
+  .import-sep__custom,
+  .import-source--anki .import-file-btn,
+  .import-source--anki .import-sep__pill,
+  .import-source--anki .import-ai-btn,
+  .import-source--anki .import-field input,
+  .import-source--anki .import-field select {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 768px) {
+  .import-stage .import__body {
+    padding: 8px 10px 10px;
+  }
+  .import__head {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    padding: 2px 0 0;
+    gap: 8px;
+  }
+  .import__scroll {
+    padding: 2px 0 8px;
+  }
+  .import-list {
+    max-height: 260px;
+  }
+}
+
+@media (max-width: 480px) {
+  .import-stage .import__body {
+    padding: 6px 8px 10px;
+  }
+  .import__head {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px 8px;
+    padding: 0;
+  }
+  .import__count {
+    font-size: 13px;
+    padding: 4px 10px;
+  }
+  .import-card__inner {
+    padding: 8px 9px;
+    gap: 8px;
+  }
+  .import-source--anki .import-file-row {
+    flex-wrap: wrap;
+  }
+  .import-source--anki .import-file-name {
+    white-space: normal;
+  }
+  .import-sep__custom {
+    width: 100%;
+  }
+  .import-paste-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .import-paste-head__label {
+    flex: none;
+  }
+  .import-ai-btn {
+    width: 100%;
+    justify-content: center;
+    white-space: normal;
+  }
+  .import-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .import-submit-btn {
+    width: 100%;
+    min-width: 0;
+  }
+  .import-row {
+    grid-template-columns: 24px minmax(0, 1fr);
+    gap: 4px 6px;
+  }
+  .import-row__n {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+  }
+  .import-row__term {
+    grid-column: 2;
+  }
+  .import-row__def {
+    grid-column: 2;
+    padding-top: 3px;
+    border-top: var(--border-divider);
+  }
+}
+
+@media (max-height: 500px) {
+  .import-stage .import__body {
+    gap: 6px;
+    padding: 6px 10px 8px;
+  }
+  .import__head {
+    padding: 0;
+    gap: 8px;
+  }
+  .import__scroll {
+    gap: 8px;
+    padding: 2px 2px 8px;
+  }
+  .import-textarea {
+    min-height: 56px;
+  }
+}

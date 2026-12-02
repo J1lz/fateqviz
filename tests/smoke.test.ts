@@ -571,6 +571,14 @@ it('launch 1: window, fonts, network, CRUD, study, import/export/backup; launch 
   expect(s.mobilePortrait.settings.selectHeight).toBeGreaterThanOrEqual(44)
   expect(s.mobilePortrait.settings.flatPaper).toBe(true)
 
+  // Stage A6: mobile portrait checks for ImportPage and BackupDialog (360x800)
+  expect(s.mobilePortrait.importPage.noHorizOverflow).toBe(true)
+  expect(s.mobilePortrait.importPage.minControlHeight).toBeGreaterThanOrEqual(44)
+  expect(s.mobilePortrait.importPage.flatPaper).toBe(true)
+  expect(s.mobilePortrait.backupDialog.inViewport).toBe(true)
+  expect(s.mobilePortrait.backupDialog.noHorizOverflow).toBe(true)
+  expect(s.mobilePortrait.backupDialog.minBtnHeight).toBeGreaterThanOrEqual(44)
+
   expect(s.mobileLandscape.home.width).toBe(800)
   expect(s.mobileLandscape.home.height).toBe(360)
   expect(s.mobileLandscape.home.noHorizOverflow).toBe(true)

@@ -25,6 +25,7 @@ import {
 } from '../../../shared/parseCards'
 import { cardCountLabel } from '../../../shared/plural'
 import { useI18n } from '../../i18n'
+import { isAndroidPlatform } from '../../platform'
 import type { Strings } from '../../strings'
 import { callApi, checkTitle, mapError } from '../sets/draft'
 import { ErrorNote } from '../sets/Modal'
@@ -34,6 +35,11 @@ import './import.css'
 
 const STAR_PATH = 'M12 1.5l3 6.9 7.4.7-5.6 4.9 1.7 7.3L12 17.5l-6.5 3.8 1.7-7.3-5.6-4.9 7.4-.7z'
 const PREVIEW_ROW_CAP = 200
+const DESKTOP_IMPORT_ACCEPT = '.txt,.csv,.tsv,.json,text/plain,text/csv,text/tab-separated-values,application/json'
+
+export function getImportFileAccept(android: boolean = isAndroidPlatform()): string {
+  return android ? '*/*' : DESKTOP_IMPORT_ACCEPT
+}
 
 const SEP_OPTIONS: readonly { kind: SeparatorKind; testid: string }[] = [
   { kind: 'tab', testid: 'import-sep-tab' },
@@ -511,7 +517,7 @@ export function ImportPage({
                   <input
                     ref={fileRef}
                     type="file"
-                    accept=".txt,.csv,.tsv,.json,text/plain,text/csv,text/tab-separated-values,application/json"
+                    accept={getImportFileAccept()}
                     className="sr-only"
                     tabIndex={-1}
                     data-testid="import-file"

@@ -43,3 +43,39 @@
 .note--success svg {
   stroke-linejoin: round;
 }
+
+:root[data-platform='android'] .eb-option__btn {
+  min-height: 44px;
+}
+
+@media (max-width: 768px), (max-height: 500px) {
+  .eb-option__btn {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 480px) {
+  .eb-subtitle {
+    margin-bottom: 10px;
+    font-size: 14px;
+  }
+  .eb-option {
+    padding: 10px 12px;
+  }
+  .eb-option__btn {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (max-height: 500px) {
+  .eb-subtitle {
+    margin-bottom: 8px;
+  }
+  .eb-options {
+    gap: 8px;
+  }
+  .eb-option {
+    padding: 8px 12px;
+  }
+}

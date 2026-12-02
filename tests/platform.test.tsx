@@ -158,7 +158,6 @@ describe('Stage A1: initPlatform and Android bootstrap shim', () => {
     const unsub = api.onMaximizeChange(() => {})
     expect(() => unsub()).not.toThrow()
 
-    const expectedStubError = { ok: false, error: 'Android storage is not initialized yet' }
     // Stage A2 wires api.db to the Android SQLite bridge (never throws even when native plugin is absent).
     const listSetsRes = await api.db.listSets()
     expect(listSetsRes.ok).toBe(false)
@@ -185,8 +184,21 @@ describe('Stage A1: initPlatform and Android bootstrap shim', () => {
     const voicesRes = await api.tts!.getVoices()
     expect(voicesRes).toEqual({ ok: false, error: expect.any(String) })
 
-    await expect(api.backup.createBackup()).resolves.toEqual(expectedStubError)
-    await expect(api.copyText('hello')).resolves.toEqual(expectedStubError)
+    // Stage A6 wires api.backup and api.copyText to native Android bridges (validating in TS, never throwing).
+    await expect(api.backup.exportSet(0, 'csv')).resolves.toEqual({
+      ok: false,
+      error: 'setId must be a positive integer'
+    })
+    await expect(api.backup.restoreBackup('bad-token')).resolves.toEqual({
+      ok: false,
+      error: 'Invalid restore token'
+    })
+    const backupRes = await api.backup.createBackup()
+    expect(backupRes).toEqual({ ok: false, error: expect.any(String) })
+
+    await expect(api.copyText('')).resolves.toEqual({ ok: false, error: 'Invalid input' })
+    const copyRes = await api.copyText('hello')
+    expect(copyRes).toEqual({ ok: false, error: expect.any(String) })
   })
 
   it('registerAndroidBackButton and minimizeAndroidApp are no-op on desktop and handle async cleanup on Android', async () => {

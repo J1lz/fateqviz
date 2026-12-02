@@ -21,6 +21,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TimeZone;
+import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -70,6 +71,7 @@ public final class FateqvizDb {
     }
 
     private final SQLiteDatabase db;
+    private final File dbFile;
 
     public FateqvizDb(Context context) {
         File dbFile = new File(context.getFilesDir(), DB_FILE_NAME);
@@ -84,6 +86,7 @@ public final class FateqvizDb {
             }
             migrate(opened, dbFile);
             this.db = opened;
+            this.dbFile = dbFile;
         } catch (RuntimeException e) {
             if (opened.isOpen()) {
                 opened.close();
@@ -1112,6 +1115,314 @@ public final class FateqvizDb {
             return out;
         } finally {
             db.endTransaction();
+        }
+    }
+
+    // ---- backup export and atomic restore
+
+    public int getSchemaVersion() {
+        return (int) queryLongPragma(db, "PRAGMA user_version");
+    }
+
+    public JSONObject exportAllTables() throws JSONException {
+        JSONArray folders = new JSONArray();
+        try (Cursor c = db.rawQuery("SELECT id, name, created_at FROM folders ORDER BY id", null)) {
+            while (c.moveToNext()) {
+                JSONObject row = new JSONObject();
+                row.put("id", c.getLong(0));
+                row.put("name", c.getString(1));
+                row.put("created_at", c.getLong(2));
+                folders.put(row);
+            }
+        }
+
+        JSONArray sets = new JSONArray();
+        try (
+            Cursor c = db.rawQuery(
+                "SELECT id, folder_id, title, description, created_at, updated_at FROM sets ORDER BY id",
+                null
+            )
+        ) {
+            while (c.moveToNext()) {
+                JSONObject row = new JSONObject();
+                row.put("id", c.getLong(0));
+                row.put("folder_id", c.isNull(1) ? JSONObject.NULL : c.getLong(1));
+                row.put("title", c.getString(2));
+                row.put("description", c.getString(3));
+                row.put("created_at", c.getLong(4));
+                row.put("updated_at", c.getLong(5));
+                sets.put(row);
+            }
+        }
+
+        JSONArray cards = new JSONArray();
+        try (
+            Cursor c = db.rawQuery(
+                "SELECT id, set_id, position, term, definition, image_path, starred FROM cards ORDER BY id",
+                null
+            )
+        ) {
+            while (c.moveToNext()) {
+                JSONObject row = new JSONObject();
+                row.put("id", c.getLong(0));
+                row.put("set_id", c.getLong(1));
+                row.put("position", c.getLong(2));
+                row.put("term", c.getString(3));
+                row.put("definition", c.getString(4));
+                row.put("image_path", c.isNull(5) ? JSONObject.NULL : c.getString(5));
+                row.put("starred", c.getInt(6) == 1 ? 1 : 0);
+                cards.put(row);
+            }
+        }
+
+        JSONArray cardState = new JSONArray();
+        try (
+            Cursor c = db.rawQuery(
+                "SELECT card_id, due, stability, difficulty, reps, lapses, state, last_review FROM card_state ORDER BY card_id",
+                null
+            )
+        ) {
+            while (c.moveToNext()) {
+                JSONObject row = new JSONObject();
+                row.put("card_id", c.getLong(0));
+                row.put("due", c.getLong(1));
+                row.put("stability", c.getDouble(2));
+                row.put("difficulty", c.getDouble(3));
+                row.put("reps", c.getLong(4));
+                row.put("lapses", c.getLong(5));
+                row.put("state", c.getInt(6));
+                row.put("last_review", c.isNull(7) ? JSONObject.NULL : c.getLong(7));
+                cardState.put(row);
+            }
+        }
+
+        JSONArray reviewLog = new JSONArray();
+        try (
+            Cursor c = db.rawQuery(
+                "SELECT id, card_id, mode, rating, correct, reviewed_at FROM review_log ORDER BY id",
+                null
+            )
+        ) {
+            while (c.moveToNext()) {
+                JSONObject row = new JSONObject();
+                row.put("id", c.getLong(0));
+                row.put("card_id", c.getLong(1));
+                row.put("mode", c.getString(2));
+                row.put("rating", c.isNull(3) ? JSONObject.NULL : c.getLong(3));
+                row.put("correct", c.getInt(4) == 1 ? 1 : 0);
+                row.put("reviewed_at", c.getLong(5));
+                reviewLog.put(row);
+            }
+        }
+
+        JSONArray sessions = new JSONArray();
+        try (
+            Cursor c = db.rawQuery(
+                "SELECT id, set_id, mode, started_at, finished_at, score FROM sessions ORDER BY id",
+                null
+            )
+        ) {
+            while (c.moveToNext()) {
+                JSONObject row = new JSONObject();
+                row.put("id", c.getLong(0));
+                row.put("set_id", c.getLong(1));
+                row.put("mode", c.getString(2));
+                row.put("started_at", c.getLong(3));
+                row.put("finished_at", c.isNull(4) ? JSONObject.NULL : c.getLong(4));
+                row.put("score", c.isNull(5) ? JSONObject.NULL : c.getDouble(5));
+                sessions.put(row);
+            }
+        }
+
+        JSONArray settings = new JSONArray();
+        try (Cursor c = db.rawQuery("SELECT key, value FROM settings ORDER BY key", null)) {
+            while (c.moveToNext()) {
+                JSONObject row = new JSONObject();
+                row.put("key", c.getString(0));
+                row.put("value", c.getString(1));
+                settings.put(row);
+            }
+        }
+
+        JSONObject data = new JSONObject();
+        data.put("folders", folders);
+        data.put("sets", sets);
+        data.put("cards", cards);
+        data.put("card_state", cardState);
+        data.put("review_log", reviewLog);
+        data.put("sessions", sessions);
+        data.put("settings", settings);
+        return data;
+    }
+
+    public void createPreRestoreBackup(File dataDir) throws IOException {
+        if (dbFile == null || !dbFile.exists()) {
+            return;
+        }
+        queryStringPragma(db, "PRAGMA wal_checkpoint(TRUNCATE)");
+        File backupsDir = new File(dataDir, "backups");
+        if (!backupsDir.exists() && !backupsDir.mkdirs()) {
+            throw new IOException("Failed to create backups directory");
+        }
+        SimpleDateFormat fmt = new SimpleDateFormat("yyyy-MM-dd'T'HH-mm-ss-SSS'Z'", Locale.US);
+        fmt.setTimeZone(TimeZone.getTimeZone("UTC"));
+        String stamp = fmt.format(new Date());
+        File target = new File(backupsDir, DB_FILE_NAME + ".pre-restore." + stamp + ".bak");
+        copyFile(dbFile, target);
+    }
+
+    public void restoreAllTables(FateqvizBackup.ValidatedBackupData data) {
+        db.beginTransaction();
+        SQLiteStatement insFolder = null;
+        SQLiteStatement insSet = null;
+        SQLiteStatement insCard = null;
+        SQLiteStatement insState = null;
+        SQLiteStatement insReview = null;
+        SQLiteStatement insSession = null;
+        SQLiteStatement insSetting = null;
+        try {
+            db.execSQL("DELETE FROM review_log");
+            db.execSQL("DELETE FROM card_state");
+            db.execSQL("DELETE FROM sessions");
+            db.execSQL("DELETE FROM cards");
+            db.execSQL("DELETE FROM sets");
+            db.execSQL("DELETE FROM folders");
+            db.execSQL("DELETE FROM settings");
+
+            insFolder = db.compileStatement("INSERT INTO folders (id, name, created_at) VALUES (?, ?, ?)");
+            for (FateqvizBackup.FolderRow f : data.folders) {
+                insFolder.clearBindings();
+                insFolder.bindLong(1, f.id);
+                insFolder.bindString(2, f.name);
+                insFolder.bindLong(3, f.createdAt);
+                insFolder.executeInsert();
+            }
+
+            insSet = db.compileStatement(
+                "INSERT INTO sets (id, folder_id, title, description, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)"
+            );
+            for (FateqvizBackup.SetRow s : data.sets) {
+                insSet.clearBindings();
+                insSet.bindLong(1, s.id);
+                if (s.folderId == null) {
+                    insSet.bindNull(2);
+                } else {
+                    insSet.bindLong(2, s.folderId.longValue());
+                }
+                insSet.bindString(3, s.title);
+                insSet.bindString(4, s.description);
+                insSet.bindLong(5, s.createdAt);
+                insSet.bindLong(6, s.updatedAt);
+                insSet.executeInsert();
+            }
+
+            insCard = db.compileStatement(
+                "INSERT INTO cards (id, set_id, position, term, definition, image_path, starred) VALUES (?, ?, ?, ?, ?, ?, ?)"
+            );
+            for (FateqvizBackup.CardRow c : data.cards) {
+                insCard.clearBindings();
+                insCard.bindLong(1, c.id);
+                insCard.bindLong(2, c.setId);
+                insCard.bindLong(3, c.position);
+                insCard.bindString(4, c.term);
+                insCard.bindString(5, c.definition);
+                if (c.imagePath == null) {
+                    insCard.bindNull(6);
+                } else {
+                    insCard.bindString(6, c.imagePath);
+                }
+                insCard.bindLong(7, c.starred);
+                insCard.executeInsert();
+            }
+
+            insState = db.compileStatement(
+                "INSERT INTO card_state (card_id, due, stability, difficulty, reps, lapses, state, last_review) VALUES (?, ?, ?, ?, ?, ?, ?, ?)"
+            );
+            for (FateqvizBackup.CardStateRow st : data.cardStates) {
+                insState.clearBindings();
+                insState.bindLong(1, st.cardId);
+                insState.bindLong(2, st.due);
+                insState.bindDouble(3, st.stability);
+                insState.bindDouble(4, st.difficulty);
+                insState.bindLong(5, st.reps);
+                insState.bindLong(6, st.lapses);
+                insState.bindLong(7, st.state);
+                if (st.lastReview == null) {
+                    insState.bindNull(8);
+                } else {
+                    insState.bindLong(8, st.lastReview.longValue());
+                }
+                insState.executeInsert();
+            }
+
+            insReview = db.compileStatement(
+                "INSERT INTO review_log (id, card_id, mode, rating, correct, reviewed_at) VALUES (?, ?, ?, ?, ?, ?)"
+            );
+            for (FateqvizBackup.ReviewLogRow r : data.reviewLogs) {
+                insReview.clearBindings();
+                insReview.bindLong(1, r.id);
+                insReview.bindLong(2, r.cardId);
+                insReview.bindString(3, r.mode);
+                if (r.rating == null) {
+                    insReview.bindNull(4);
+                } else {
+                    insReview.bindLong(4, r.rating.longValue());
+                }
+                insReview.bindLong(5, r.correct);
+                insReview.bindLong(6, r.reviewedAt);
+                insReview.executeInsert();
+            }
+
+            insSession = db.compileStatement(
+                "INSERT INTO sessions (id, set_id, mode, started_at, finished_at, score) VALUES (?, ?, ?, ?, ?, ?)"
+            );
+            for (FateqvizBackup.SessionRow ses : data.sessions) {
+                insSession.clearBindings();
+                insSession.bindLong(1, ses.id);
+                insSession.bindLong(2, ses.setId);
+                insSession.bindString(3, ses.mode);
+                insSession.bindLong(4, ses.startedAt);
+                if (ses.finishedAt == null) {
+                    insSession.bindNull(5);
+                } else {
+                    insSession.bindLong(5, ses.finishedAt.longValue());
+                }
+                if (ses.score == null) {
+                    insSession.bindNull(6);
+                } else {
+                    insSession.bindDouble(6, ses.score.doubleValue());
+                }
+                insSession.executeInsert();
+            }
+
+            insSetting = db.compileStatement("INSERT INTO settings (key, value) VALUES (?, ?)");
+            for (FateqvizBackup.SettingRow kv : data.settings) {
+                insSetting.clearBindings();
+                insSetting.bindString(1, kv.key);
+                insSetting.bindString(2, kv.value);
+                insSetting.executeInsert();
+            }
+
+            db.setTransactionSuccessful();
+        } finally {
+            closeQuietly(insFolder);
+            closeQuietly(insSet);
+            closeQuietly(insCard);
+            closeQuietly(insState);
+            closeQuietly(insReview);
+            closeQuietly(insSession);
+            closeQuietly(insSetting);
+            db.endTransaction();
+        }
+    }
+
+    private static void closeQuietly(SQLiteStatement stmt) {
+        if (stmt != null) {
+            try {
+                stmt.close();
+            } catch (Exception ignored) {
+                // Ignore statement close failure.
+            }
         }
     }
 }
