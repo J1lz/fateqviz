@@ -158,12 +158,20 @@ describe('Stage A1: initPlatform and Android bootstrap shim', () => {
     const unsub = api.onMaximizeChange(() => {})
     expect(() => unsub()).not.toThrow()
 
-    const expectedError = { ok: false, error: 'Android storage is not initialized yet' }
-    await expect(api.db.listSets()).resolves.toEqual(expectedError)
-    await expect(api.db.getSettings()).resolves.toEqual(expectedError)
-    await expect(api.backup.createBackup()).resolves.toEqual(expectedError)
-    await expect(api.media.pickCardImage(1)).resolves.toEqual(expectedError)
-    await expect(api.copyText('hello')).resolves.toEqual(expectedError)
+    const expectedStubError = { ok: false, error: 'Android storage is not initialized yet' }
+    // Stage A2 wires api.db to the Android SQLite bridge (never throws even when native plugin is absent).
+    const listSetsRes = await api.db.listSets()
+    expect(listSetsRes.ok).toBe(false)
+    expect(listSetsRes).toEqual({ ok: false, error: expect.any(String) })
+    const getSettingsRes = await api.db.getSettings()
+    expect(getSettingsRes.ok).toBe(false)
+    expect(getSettingsRes).toEqual({ ok: false, error: expect.any(String) })
+    // Validation runs in TypeScript before calling the native plugin.
+    await expect(api.db.getSet(0)).resolves.toEqual({ ok: false, error: 'id must be a positive integer' })
+
+    await expect(api.backup.createBackup()).resolves.toEqual(expectedStubError)
+    await expect(api.media.pickCardImage(1)).resolves.toEqual(expectedStubError)
+    await expect(api.copyText('hello')).resolves.toEqual(expectedStubError)
   })
 
   it('registerAndroidBackButton and minimizeAndroidApp are no-op on desktop and handle async cleanup on Android', async () => {

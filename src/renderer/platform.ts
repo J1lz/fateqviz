@@ -1,5 +1,6 @@
 import { App } from '@capacitor/app'
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core'
+import { createAndroidDbApi } from '../android/dbBridge'
 import type { BackupApi, DbApi, MediaApi, Result } from '../shared/dbTypes'
 import type { AppPlatform, FateqvizApi } from './global'
 
@@ -18,35 +19,7 @@ function isCapacitorAndroid(): boolean {
 }
 
 function createAndroidBootstrapApi(): FateqvizApi {
-  const db: DbApi = {
-    createFolder: () => androidStubFail(),
-    renameFolder: () => androidStubFail(),
-    deleteFolder: () => androidStubFail(),
-    listFolders: () => androidStubFail(),
-    createSet: () => androidStubFail(),
-    updateSet: () => androidStubFail(),
-    deleteSet: () => androidStubFail(),
-    getSet: () => androidStubFail(),
-    listSets: () => androidStubFail(),
-    moveSet: () => androidStubFail(),
-    addCard: () => androidStubFail(),
-    updateCard: () => androidStubFail(),
-    deleteCard: () => androidStubFail(),
-    listCards: () => androidStubFail(),
-    reorderCards: () => androidStubFail(),
-    moveCard: () => androidStubFail(),
-    toggleStar: () => androidStubFail(),
-    getDueSummary: () => androidStubFail(),
-    listDueCards: () => androidStubFail(),
-    reviewCard: () => androidStubFail(),
-    getMatchBest: () => androidStubFail(),
-    recordMatchSession: () => androidStubFail(),
-    logStudyAnswers: () => androidStubFail(),
-    getStatsOverview: () => androidStubFail(),
-    getSetCardHistory: () => androidStubFail(),
-    getSettings: () => androidStubFail(),
-    updateSettings: () => androidStubFail()
-  }
+  const db: DbApi = createAndroidDbApi()
 
   const backup: BackupApi = {
     exportSet: () => androidStubFail(),

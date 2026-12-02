@@ -1,3 +1,60 @@
+# Этап A2: Локальная SQLite на Android (27 методов DbApi)
+
+## Что сделано
+- **Общая валидация (`src/shared/validate.ts`, `src/main/db/validate.ts`)**:
+  - Чистая логика валидации аргументов БД перенесена из `src/main/db/validate.ts` в `src/shared/validate.ts` (зависит только от `src/shared/dbTypes.ts` и `src/shared/settings.ts`).
+  - `src/main/db/validate.ts` оставлен тонким реэкспортом (`export * from '../../shared/validate'`), поэтому все десктопные обработчики, тесты и тексты ошибок сохранены без изменений.
+- **Нативный SQLite-движок Android (`android/app/src/main/java/com/fateqviz/app/FateqvizDb.java`)**:
+  - Реализован на чистой Java поверх встроенного `android.database.sqlite.SQLiteDatabase` без добавления новых npm или Gradle зависимостей.
+  - Файл БД хранится строго в приватной внутренней директории приложения `new File(context.getFilesDir(), "fateqviz.db")` (внешнее хранилище не используется).
+  - При открытии включаются WAL (`enableWriteAheadLogging()` + `PRAGMA journal_mode = WAL`) и внешние ключи (`setForeignKeyConstraintsEnabled(true)` + `PRAGMA foreign_keys = ON` с проверкой значения `1`).
+  - Реализованы миграции по `PRAGMA user_version` (`SCHEMA_VERSION = 1`): отказ при `current > SCHEMA_VERSION`, идемпотентность при `current == SCHEMA_VERSION`, резервное копирование `<filesDir>/backups/fateqviz.db.v<current>.<timestamp>.bak` после `PRAGMA wal_checkpoint(TRUNCATE)` при обновлении существующей БД, и миграция 1 в транзакции со всеми 7 таблицами (`folders`, `sets`, `cards`, `card_state`, `review_log`, `sessions`, `settings`) и 2 индексами (`idx_cards_set_position`, `idx_sets_folder`) с идентичными ограничениями `CHECK` и `ON DELETE`.
+  - Все запросы параметризованы (`?`, `ContentValues`, `SQLiteStatement`), многошаговые записи обернуты в `beginTransaction()` / `setTransactionSuccessful()` / `endTransaction()`, для ID и Unix-меток времени используется 64-битный `long` (`getLong`), для `REAL` используется `double`, для SQL `NULL` явно пишется `JSONObject.NULL`, а upsert для `card_state` и `settings` совместим с `minSdk 26` (SQLite 3.19+).
+  - Выделен `NotFoundException` с точными десктопными сообщениями (`Folder not found`, `Set not found`, `Card not found`, `Order must list every card of the set exactly once`).
+- **Нативный Capacitor-плагин и регистрация (`android/app/src/main/java/com/fateqviz/app/FateqvizPlugin.java`, `android/app/src/main/java/com/fateqviz/app/MainActivity.java`)**:
+  - Создан `@CapacitorPlugin(name = "Fateqviz")` с узким методом `@PluginMethod public void dbCall(PluginCall call)`, диспетчеризующим только разрешенный список именованных операций (сырой SQL из JS не принимается).
+  - Все вызовы `FateqvizDb` выполняются последовательно в выделенном однопоточном `Executors.newSingleThreadExecutor()` (UI-поток Android не блокируется); в `handleOnDestroy()` БД закрывается и пул завершается.
+  - `NotFoundException` возвращается как `{ ok: false, error: message }`, прочие исключения логируются через `android.util.Log.e` и маскируются как `{ ok: false, error: "Database error" }`.
+  - В `MainActivity.java` добавлена регистрация `registerPlugin(FateqvizPlugin.class);` до `super.onCreate(savedInstanceState);`.
+- **TypeScript-мост и подключение к платформе (`src/android/dbBridge.ts`, `src/renderer/platform.ts`, `tests/platform.test.tsx`)**:
+  - Создан `src/android/dbBridge.ts` с подключаемым `AndroidDbTransport`, транспортом по умолчанию `createCapacitorDbTransport()` (`registerPlugin('Fateqviz')`) и `createAndroidDbApi()`, реализующим все 27 методов `DbApi` в полном паритете с `DB_METHODS`.
+  - Все аргументы валидируются через `src/shared/validate.ts` до вызова нативного транспорта; исключения транспорта перехватываются и возвращаются как `{ ok: false, error: 'Database error' }`.
+  - Повторно используются общие модули бизнес-логики: `scheduleCard` (`src/shared/srs.ts`, с внутренней очередью сериализации `reviewCard`), `isNewBestTime` (`src/shared/match.ts`), `emptyCardStateCounts` / `computeMasteryPercent` / `computeAccuracyPercent` / `buildHistoryBuckets` / `mapCardState` (`src/shared/stats.ts`) и `serializeSettingsPatch` (`src/shared/settings.ts`).
+  - В `src/renderer/platform.ts` заглушки `db` заменены на `createAndroidDbApi()`; `backup`, `media` и `copyText` сохранены безопасными заглушками до этапов A5 и A6.
+  - В `tests/platform.test.tsx` обновлены проверки `api.db` под подключенный мост Android SQLite.
+- **Автотесты (`tests/androidDbBridge.test.ts`)**:
+  - Добавлено `13` unit-тестов: паритет всех 27 ключей с `DB_METHODS`, сквозное выполнение всех 27 методов `DbApi` через `JSON.parse(JSON.stringify(...))` поверх реальной временной SQLite БД (папки, наборы, карточки, FSRS + 64-битные метки + конкурентные `reviewCard`, Match, статистика с откатом `logStudyAnswers`, настройки), паритет валидации с десктопным `callDb`, обработка `NotFound` и маскировка ошибок транспорта, а также статические проверки контрактов `FateqvizDb.java`, `FateqvizPlugin.java`, `MainActivity.java` и `src/android/dbBridge.ts`.
+- **Границы объема**: `package.json`, `package-lock.json`, `docs/LICENSES.md`, `THIRD-PARTY-NOTICES.md`, `src/renderer/index.html` и `android/app/src/main/AndroidManifest.xml` не изменялись.
+
+## Результаты тестов и проверок (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 31 passed (31)`, `Tests 386 passed (386)`, `30.75s` (`smoke.test.ts` `30576ms`).
+- `npm run typecheck`: чисто (`0` ошибок).
+- Целевой прогон `npx vitest run tests/androidDbBridge.test.ts tests/db.test.ts tests/platform.test.tsx tests/androidScaffold.test.ts tests/safety.test.ts tests/style.test.ts`: `Test Files 6 passed (6)`, `Tests 142 passed (142)`, `627ms`.
+- `npm run android:sync` (вне песочницы): чисто (`0` ошибок, `Sync finished in 0.055s`, обнаружен `@capacitor/app@9.0.2`).
+- Сборка debug APK в `android/` (`JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'`, `ANDROID_HOME='%LOCALAPPDATA%\Android\Sdk'`, `.\gradlew.bat assembleDebug --no-daemon`, вне песочницы): `BUILD SUCCESSFUL in 10s` (`90 actionable tasks: 6 executed, 84 up-to-date`), код `0`. Файл `android/app/build/outputs/apk/debug/app-debug.apk`: `5,137,864` байт, `SHA-256 = 5D6FAD932875E394073E8469086903A25B8597E9FFA7A3E0C1DAECC10BFABD0A`.
+- Точный вывод `C:\Users\User\AppData\Local\Android\Sdk\build-tools\36.0.0\aapt2.exe dump permissions android\app\build\outputs\apk\debug\app-debug.apk`:
+  - `package: com.fateqviz.app`
+  - `permission: com.fateqviz.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
+  - `uses-permission: name='com.fateqviz.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'`
+  - Разрешение `android.permission.INTERNET` полностью отсутствует.
+- Полный Windows `npm test` три раза подряд после финальных правок (вне песочницы):
+  1. `Test Files 32 passed (32)`, `Tests 399 passed (399)`, `30.11s` (`smoke.test.ts` `29937ms`).
+  2. `Test Files 32 passed (32)`, `Tests 399 passed (399)`, `30.14s` (`smoke.test.ts` `29960ms`).
+  3. `Test Files 32 passed (32)`, `Tests 399 passed (399)`, `29.98s` (`smoke.test.ts` `29809ms`).
+- Аудит чистоты: `0` длинных тире (`\u2014`) во всех новых и измененных файлах, `0` запрещенных брендов, `0` сетевых вызовов в `src/`, `0` оставшихся процессов `electron`/`node`/`java` этого проекта; коммиты и git-бандлы не создавались.
+
+## Выполнено и только прочитано
+- Выполнено: снимок `%APPDATA%\Fateqviz` до и после, базовый `npm test`, создание `src/shared/validate.ts`, `android/app/src/main/java/com/fateqviz/app/FateqvizDb.java`, `android/app/src/main/java/com/fateqviz/app/FateqvizPlugin.java`, `src/android/dbBridge.ts`, `tests/androidDbBridge.test.ts`, правки `src/main/db/validate.ts`, `android/app/src/main/java/com/fateqviz/app/MainActivity.java`, `src/renderer/platform.ts`, `tests/platform.test.tsx`, `docs/CHECKLIST.md`, `STEP_REPORT.md`, `npm run typecheck`, целевой `vitest`, `npm run android:sync`, `.\gradlew.bat assembleDebug --no-daemon`, `aapt2 dump permissions`, `npm test` x3 подряд, аудит длинных тире, процессов и `git status -s` / `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/ANDROID-PLAN.md`, `src/shared/dbTypes.ts`, `src/main/db/migrations.ts`, `src/main/db/repo.ts`, `src/main/db/handlers.ts`, `src/shared/srs.ts`, `src/shared/match.ts`, `src/shared/stats.ts`, `src/shared/settings.ts`, `tsconfig.json`, `vite.android.config.ts`, `electron.vite.config.ts`, `android/app/build.gradle`, `android/app/src/main/AndroidManifest.xml`, `node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/{Plugin,PluginCall,JSObject,JSArray,BridgeActivity,PluginMethod}.java`, `node_modules/@capacitor/core/types/definitions.d.ts`, `tests/db.test.ts`, `tests/safety.test.ts`, `tests/identity.test.ts`, `tests/androidScaffold.test.ts`.
+- Не проверялось: ручная установка `android/app/build/outputs/apk/debug/app-debug.apk` на Android-эмулятор или физический телефон и проверка сохранения папок, наборов, карточек, FSRS-повторений, Match, статистики и настроек после полного закрытия и перезапуска (проверяется пользователем вручную).
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `COUNT=79`, `LIST_SHA256=512347e6f3e163b08dfa95945d5a1b62cf08839e7b1082ce88f2593aec93ff0e`, `DB_SHA256=aac6fa597119034eb2e21f96399f114433699dda05d2dbf4a6296e9a3c0c83fa`.
+- `%APPDATA%\Fateqviz` после: `COUNT=79`, `LIST_SHA256=512347e6f3e163b08dfa95945d5a1b62cf08839e7b1082ce88f2593aec93ff0e`, `DB_SHA256=aac6fa597119034eb2e21f96399f114433699dda05d2dbf4a6296e9a3c0c83fa`.
+- Полностью идентичны.
+
+---
+
 # Этап A1: Абстракция платформы, строгий офлайн Android, Android TitleBar и обработка Back
 
 ## Что сделано
