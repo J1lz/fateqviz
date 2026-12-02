@@ -425,14 +425,19 @@ export function StatsPage({
                                       <StateIcon state={card.state} />
                                       <span>{stateLabel(card.state, t)}</span>
                                     </span>
-                                    <span className="stats-card-row__num">{card.reviewCount}</span>
                                     <span className="stats-card-row__num">
-                                      {card.accuracyPercent !== null ? `${card.accuracyPercent}%` : t.statsNoData}
+                                      <span className="stats-card-row__k" aria-hidden="true">{t.statsCardColReviews}</span>
+                                      <span>{card.reviewCount}</span>
+                                    </span>
+                                    <span className="stats-card-row__num">
+                                      <span className="stats-card-row__k" aria-hidden="true">{t.statsCardColAccuracy}</span>
+                                      <span>{card.accuracyPercent !== null ? `${card.accuracyPercent}%` : t.statsNoData}</span>
                                     </span>
                                     <span
                                       className={`stats-card-row__lapses${card.lapses > 0 ? ' stats-card-row__lapses--nonzero' : ''}`}
                                     >
-                                      {card.lapses}
+                                      <span className="stats-card-row__k" aria-hidden="true">{t.statsCardColLapses}</span>
+                                      <span>{card.lapses}</span>
                                     </span>
                                   </div>
                                 ))}

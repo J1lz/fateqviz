@@ -64,6 +64,8 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
   padding: 10px 14px;
   background: var(--color-paper);
   border: var(--border-frame);
@@ -563,12 +565,35 @@
   border-color: var(--color-error);
 }
 
+.stats-card-row__k {
+  display: none;
+}
+
 @media (max-width: 880px) {
   .stats-mid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
   .stats-states__grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+:root[data-platform='android'] .stats-set__toggle {
+  min-height: 44px;
+}
+
+@media (max-width: 768px), (max-height: 500px) {
+  .stats-set__toggle {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 768px) {
+  .stats-stage .stats__body {
+    padding: 8px 10px 12px;
+  }
+  .stats__scroll {
+    padding: 2px 2px 8px;
   }
 }
 
@@ -576,5 +601,83 @@
   .stats-summary,
   .stats-states__grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .stats-chart {
+    overflow-x: auto;
+    max-width: 100%;
+    grid-template-columns: repeat(14, minmax(28px, 1fr));
+    padding-bottom: 6px;
+    scrollbar-width: thin;
+  }
+  .stats-cards__head {
+    display: none;
+  }
+  .stats-card-row {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+    padding: 8px;
+  }
+  .stats-card-row__term {
+    grid-column: 1 / -1;
+  }
+  .stats-card-row .stats-state-badge {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+  .stats-card-row__num,
+  .stats-card-row__lapses {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 1px;
+    text-align: left;
+    white-space: normal;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .stats-card-row__k {
+    display: block;
+    font: 400 11px/1.2 var(--font-body);
+    color: var(--color-ink-soft);
+  }
+}
+
+@media (max-width: 480px) {
+  .stats-stage .stats__body {
+    padding: 6px 8px 10px;
+  }
+  .stats__hint-pill {
+    padding: 4px 8px;
+    font-size: 12px;
+    white-space: normal;
+    text-align: right;
+    max-width: 100%;
+  }
+  .stats-panel {
+    padding: 10px;
+  }
+  .stats-legend {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+  }
+  .stats-set {
+    padding: 10px;
+  }
+  .stats-set__title {
+    flex: 1 1 100%;
+  }
+  .stats-set__right {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+@media (max-height: 500px) {
+  .stats-stage .stats__body {
+    gap: 6px;
+    padding: 6px 12px 10px;
   }
 }

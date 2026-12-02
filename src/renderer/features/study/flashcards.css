@@ -131,6 +131,7 @@
   color: var(--color-ink);
   cursor: pointer;
   user-select: none;
+  touch-action: pan-y;
   transition: transform var(--dur-fast) ease-out;
 }
 
@@ -434,4 +435,174 @@
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+:root[data-platform='android'] .study__controls .btn {
+  min-height: 44px;
+}
+
+@media (max-width: 768px), (max-height: 500px) {
+  .study__controls .btn {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 768px) {
+  .study-stage .study__body {
+    padding: 8px 10px 12px;
+  }
+  .study__head {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+    padding: 2px 0 0;
+  }
+  .study__head-left,
+  .study__head-right {
+    min-width: 0;
+  }
+  .study__title {
+    font-size: clamp(20px, 5vw, 28px);
+  }
+  .study__progress {
+    font-size: clamp(18px, 4.5vw, 24px);
+  }
+  .study__toolbar {
+    gap: 8px;
+    padding: 0;
+  }
+  .study__set-title {
+    min-width: 0;
+  }
+  .study__arena {
+    flex: none;
+    padding: 6px 12px 14px 4px;
+  }
+  .fcard-stack {
+    height: 260px;
+  }
+  .fcard-backing {
+    transform: translate(8px, 8px) rotate(1deg);
+  }
+  .fcard__body {
+    padding: 12px 18px 16px;
+  }
+  .study__controls {
+    gap: 8px;
+  }
+  .study__nav-btn {
+    min-width: 0;
+  }
+  .study__hint {
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
+  }
+}
+
+@media (max-width: 480px) {
+  .study-stage .study__body {
+    padding: 6px 8px 10px;
+  }
+  .study__head {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 6px 8px;
+    padding: 0;
+  }
+  .study__head-left {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .study__head-right {
+    grid-column: 2;
+    grid-row: 1;
+    justify-content: flex-end;
+    min-width: 0;
+  }
+  .study__heading {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    gap: 6px;
+  }
+  .study__heading .stage__star {
+    display: none;
+  }
+  .study__title {
+    font-size: 22px;
+  }
+  .study__set-title {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .study__toggles {
+    width: 100%;
+    gap: 6px;
+  }
+  .study__toggles .pill {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .study__arena {
+    padding: 4px 12px 14px 4px;
+  }
+  .fcard-stack {
+    height: 256px;
+  }
+  .fcard-backing {
+    transform: translate(6px, 6px) rotate(0.6deg);
+  }
+  .fcard__front-bar,
+  .fcard__back-head {
+    padding: 8px 12px;
+    gap: 8px;
+  }
+  .fcard__body {
+    padding: 10px 14px 14px;
+  }
+  .study__controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .study__controls .btn {
+    width: 100%;
+    min-width: 0;
+    padding: 8px 10px;
+    font-size: 14px;
+    justify-content: center;
+  }
+}
+
+@media (max-height: 500px) {
+  .study-stage .study__body {
+    gap: 6px;
+    padding: 6px 12px 10px;
+  }
+  .study__head {
+    padding: 0;
+    gap: 8px;
+  }
+  .study__title {
+    font-size: 22px;
+  }
+  .study__progress {
+    font-size: 18px;
+  }
+  .study__arena {
+    flex: none;
+    padding: 4px 12px 12px 4px;
+  }
+  .fcard-stack {
+    height: 196px;
+  }
+  .fcard-backing {
+    transform: translate(6px, 6px) rotate(0.6deg);
+  }
+  .fcard__body {
+    padding: 8px 16px 12px;
+  }
+  .study__controls {
+    gap: 8px;
+  }
+  .study__nav-btn {
+    min-width: 96px;
+  }
 }

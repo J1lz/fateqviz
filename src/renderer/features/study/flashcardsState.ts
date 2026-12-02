@@ -111,3 +111,15 @@ export function updateCardStar(state: FlashcardsState, cardId: number, starred: 
   if (!found) return state
   return { ...state, original }
 }
+
+export const FLASHCARD_SWIPE_MIN_PX = 56
+export const FLASHCARD_SWIPE_RATIO = 1.5
+
+export function classifyFlashcardSwipe(dx: number, dy: number): 'next' | 'prev' | null {
+  if (!Number.isFinite(dx) || !Number.isFinite(dy)) return null
+  const absX = Math.abs(dx)
+  const absY = Math.abs(dy)
+  if (absX < FLASHCARD_SWIPE_MIN_PX) return null
+  if (absX <= absY * FLASHCARD_SWIPE_RATIO) return null
+  return dx < 0 ? 'next' : 'prev'
+}

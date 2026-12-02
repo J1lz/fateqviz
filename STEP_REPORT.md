@@ -1,3 +1,61 @@
+# Этап A4: Мобильный UI для 5 режимов учебы, Статистики и Настроек
+
+## Что сделано
+- **Общие шапки экранов учебы, статистики и настроек (`src/renderer/features/study/flashcards.css`, `src/renderer/features/study/match.css`)**:
+  - Под `@media (max-width: 768px)`, `@media (max-width: 480px)` и `@media (max-height: 500px)` убраны широкие боковые отступы на `.study__head` и `.match__head`, ужаты отступы `.study__body` / `.learn__body` / `.test__body` / `.review__body` / `.match__body` / `.stats__body` / `.settings__body`.
+  - На узких экранах (`<= 480px`) кнопка «Назад» и правый бейдж прогресса/статуса/подсказки размещены в первой строке, а центрированный заголовок вынесен во вторую строку на всю ширину со скрытием декоративных `.stage__star`, чтобы исключить сжатие и горизонтальный скролл на `360px`.
+  - Клавиатурные подсказки (`.stats__hint-pill`, `.settings__hint-pill`, `.study__hint`) аккуратно переносятся без переполнения.
+- **FlashcardsPage и свайп-навигация (`src/renderer/features/study/flashcardsState.ts`, `src/renderer/features/study/FlashcardsPage.tsx`, `src/renderer/features/study/flashcards.css`)**:
+  - Добавлена чистая экспортируемая функция `classifyFlashcardSwipe(dx, dy)` (`FLASHCARD_SWIPE_MIN_PX = 56`, `FLASHCARD_SWIPE_RATIO = 1.5`): возвращает `'next'` при свайпе влево (`dx <= -56`), `'prev'` при свайпе вправо (`dx >= 56`) только при явном горизонтальном преобладании (`|dx| > |dy| * 1.5`), иначе `null`.
+  - На `[data-testid="flashcard"]` подключены `onTouchStart`, `onTouchEnd`, `onTouchCancel` и `onCardClick` с подавлением хвостового синтетического клика после завершенного свайпа (чтобы новая карточка не переворачивалась) и `touch-action: pan-y` в CSS для свободной вертикальной прокрутки внутри `.fcard__body`. Десктопные клики мышью и клавиши (`Space`, `Enter`, `ArrowLeft`, `ArrowRight`, `Escape`) не изменились.
+  - В `flashcards.css` заданы явные мобильные высоты `.fcard-stack` (`260px` при `<= 768px`, `256px` при `<= 480px`, `196px` при `max-height: 500px`), уменьшено смещение `.fcard-backing` внутри `.study__arena` без переполнения на `360px`, уплотнены `.fcard__body` / `.study__toolbar`, а `.study__controls` на `<= 480px` перестроены в сетку `2x2` с тач-целями `>= 44px`.
+- **LearnPage (`src/renderer/features/study/learn.css`)**:
+  - Настроены перенос `.learn__meta` (`min-width: 0` на заголовке и прогресс-баре), 1 колонка `.learn__options` при `<= 560px` с кнопками `>= 48px`, вертикальное складывание `.learn__typed` (`flex-direction: column`) с полями и кнопками `>= 44px` при `<= 480px`, `min-width: 0` у `.learn__feedback-info` и 2 колонки `.learn-finish__stats` при `<= 600px`.
+- **TestPage (`src/renderer/features/study/test.css`)**:
+  - Под `:root[data-platform='android']` и `@media (max-width: 768px), (max-height: 500px)` заданы тач-цели `min-height: 44px` для `.test-type-toggle`, `.test-bar`, `.test-match-select`, `.test-written__input`, `.test-config__input`.
+  - При `<= 600px` `.test-match-row` складывается в `1fr` с полным по ширине `<select>`, при `<= 480px` `.test-config__type-grid` переходит в `1fr`, `.test-bar` имеет `min-width: 0` для чистого переноса длинных ответов, а `.test-results__metric` складывает значение и подпись вертикально.
+- **ReviewPage (`src/renderer/features/study/review.css`)**:
+  - Задана высота `.rate-btn` не ниже `48px` (на `<= 480px` `56px`), сетка `.review__ratings` перестроена в `2x2` при `<= 600px`, `.review-summary__stats` переведена в 2 колонки (первая общая плитка на всю ширину), а `.review-card` получила явные высоты для портрета (`236px`) и альбома (`176px`).
+- **MatchPage (`src/renderer/features/study/match.css`)**:
+  - При `<= 640px` `.match__board--cols-4` переходит в 3 колонки (`3x4` для 12 плиток), при `<= 480px` `.match__board--cols-4` и `.match__board--cols-3` переходят в 2 колонки (`2x6` / `2x3`) с `grid-auto-rows: minmax(68px, auto)` и `.match-tile` `min-height: 64px`; при `max-height: 500px` плитки компактны (`min-height: 48px`). `.match-finish__stats` складывается в 1 колонку при `<= 480px`.
+- **StatsPage (`src/renderer/features/stats/stats.css`, `src/renderer/features/stats/StatsPage.tsx`) и SettingsPage (`src/renderer/features/settings/settings.css`)**:
+  - В `stats.css`: `.stats-panel` ограничена (`min-width: 0; max-width: 100%`), `.stats-mid` при `<= 880px` использует `minmax(0, 1fr)`, 14-дневный `.stats-chart` при `<= 600px` прокручивается горизонтально внутри панели (`overflow-x: auto; grid-template-columns: repeat(14, minmax(28px, 1fr))`) без переполнения страницы.
+  - Для раскрытой таблицы истории карточек при `<= 600px` скрыт заголовок `.stats-cards__head`, а строки `.stats-card-row` отображаются компактными карточками с подписью метрик `.stats-card-row__k` (скрытой на десктопе, использует существующие ключи локали без добавления новых строк); для `.stats-set__toggle` задана высота `min-height: 44px`.
+  - В `settings.css`: `.settings-switch` и `.settings-tts__select` имеют `min-height: 44px` на Android и мобильных экранах; при `<= 480px` `.settings-row__info`, `.settings-row__control`, `.settings-pills`, `.settings-tts__select` и `.settings-tts__test` складываются на полную ширину без переполнения.
+- **Автотесты (`tests/mobileStudyUi.test.tsx`, `src/main/smoke.ts`, `tests/smoke.test.ts`)**:
+  - Создан `tests/mobileStudyUi.test.tsx` (`11` тестов): юнит-тесты `classifyFlashcardSwipe` (влево/вправо, короткие жесты, вертикальная прокрутка, диагональ, `NaN`/`Infinity`) и статические контракты всех CSS/TSX файлов этапа A4 (брейкпоинты, тач-цели `>= 44px`, `touch-action: pan-y`, сетки Match/Review/Learn/Test/Stats/Settings, отсутствие длинных тире и запрещенных брендов).
+  - Расширены реальные Chromium CDP-проверки (`Emulation.setDeviceMetricsOverride`, восстановление в `finally`) в `src/main/smoke.ts` и `tests/smoke.test.ts`: на `360x800` проверены все 5 режимов учебы (включая реальный свайп влево/вправо на `FlashcardsPage` без переворота, 1-колоночный `LearnPage`, конфиг и активный MCQ/matching `TestPage`, 2x2 оценки `ReviewPage`, 2-колоночный `MatchPage`), `StatsPage` с раскрытой историей карточек и 14-дневным графиком, и `SettingsPage`; на `800x360` проверены `FlashcardsPage` и `MatchPage`. Все десктопные проверки `800x560` и `1000x700` сохранены без изменений.
+- **Границы объема**: `package.json`, `package-lock.json`, `docs/LICENSES.md`, `THIRD-PARTY-NOTICES.md`, `src/renderer/index.html`, `android/app/src/main/AndroidManifest.xml`, `src/renderer/features/study/useTts.ts` и `src/renderer/features/import/*` не изменялись. Новые зависимости не добавлялись.
+
+## Результаты тестов и проверок (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 33 passed (33)`, `Tests 406 passed (406)`, `31.18s` (`smoke.test.ts` `31009ms`).
+- `npm run typecheck`: чисто (`0` ошибок).
+- Целевой прогон `npx vitest run tests/mobileStudyUi.test.tsx tests/style.test.ts tests/safety.test.ts tests/flashcards.test.ts`: `Test Files 4 passed (4)`, `Tests 82 passed (82)`, `226ms`.
+- `npm run android:sync` (вне песочницы): чисто (`0` ошибок, `Sync finished in 0.052s`, обнаружен `@capacitor/app@9.0.2`).
+- Сборка debug APK в `android/` (`JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'`, `ANDROID_HOME='%LOCALAPPDATA%\Android\Sdk'`, `.\gradlew.bat assembleDebug --no-daemon`, вне песочницы): `BUILD SUCCESSFUL in 6s` (`90 actionable tasks: 3 executed, 87 up-to-date`), код `0`. Файл `android/app/build/outputs/apk/debug/app-debug.apk`: `5,138,348` байт, `SHA-256 = 791B0CF7BED575797A6B6E3259A9BF93E4615A8CB856EAF9A7F97E685B94FCD4`.
+- Точный вывод `C:\Users\User\AppData\Local\Android\Sdk\build-tools\36.0.0\aapt2.exe dump permissions android\app\build\outputs\apk\debug\app-debug.apk`:
+  - `package: com.fateqviz.app`
+  - `permission: com.fateqviz.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
+  - `uses-permission: name='com.fateqviz.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'`
+  - Разрешение `android.permission.INTERNET` полностью отсутствует.
+- Полный Windows `npm test` три раза подряд после финальных правок (вне песочницы, включая новые CDP-проверки `360x800` и `800x360` для 5 режимов учебы, Статистики и Настроек):
+  1. `Test Files 34 passed (34)`, `Tests 417 passed (417)`, `32.31s` (`smoke.test.ts` `32102ms`).
+  2. `Test Files 34 passed (34)`, `Tests 417 passed (417)`, `32.15s` (`smoke.test.ts` `31974ms`).
+  3. `Test Files 34 passed (34)`, `Tests 417 passed (417)`, `32.04s` (`smoke.test.ts` `31865ms`).
+- Аудит чистоты: `0` длинных тире (`\u2014`) во всех новых и измененных файлах, `0` сырых hex в CSS (`tests/style.test.ts`), `0` запрещенных брендов, `0` оставшихся процессов `electron`/`node`/`java` этого проекта, `git status -s` и `git diff --stat` строго в рамках этапа A4; коммиты и git-бандлы не создавались.
+
+## Выполнено и только прочитано
+- Выполнено: снимок `%APPDATA%\Fateqviz` до и после, базовый `npm test`, правки `src/renderer/features/study/flashcardsState.ts`, `src/renderer/features/study/FlashcardsPage.tsx`, `src/renderer/features/study/flashcards.css`, `src/renderer/features/study/learn.css`, `src/renderer/features/study/test.css`, `src/renderer/features/study/review.css`, `src/renderer/features/study/match.css`, `src/renderer/features/stats/stats.css`, `src/renderer/features/stats/StatsPage.tsx`, `src/renderer/features/settings/settings.css`, `src/main/smoke.ts`, `tests/smoke.test.ts`, `docs/CHECKLIST.md`, `STEP_REPORT.md`, создание `tests/mobileStudyUi.test.tsx`, `npm run typecheck`, целевой `vitest`, `npm run android:sync`, `.\gradlew.bat assembleDebug --no-daemon`, `aapt2 dump permissions`, `npm test` x3 подряд, аудит процессов, `git status -s` и `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/ANDROID-PLAN.md`, `src/renderer/styles/tokens.css`, `src/renderer/styles/global.css`, `src/renderer/features/sets/sets.css`, `src/renderer/features/study/LearnPage.tsx`, `src/renderer/features/study/TestPage.tsx`, `src/renderer/features/study/ReviewPage.tsx`, `src/renderer/features/study/MatchPage.tsx`, `src/renderer/features/settings/SettingsPage.tsx`, `src/shared/testgen.ts`, `tests/mobileSetsUi.test.tsx`, `tests/style.test.ts`, `tests/flashcards.test.ts`.
+- Не проверялось: ручная визуальная и тактильная проверка `android/app/build/outputs/apk/debug/app-debug.apk` на реальном Android-телефоне или эмуляторе (5 режимов учебы, жест свайпа и прокрутка длинных карточек в `FlashcardsPage`, прокрутка 14-дневного графика и строки карточек в `StatsPage`, переключатели в `SettingsPage` в портретной и альбомной ориентациях; проверяется пользователем вручную).
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `FILE_COUNT=79`, `LISTING_HASH=512347E6F3E163B08DFA95945D5A1B62CF08839E7B1082CE88F2593AEC93FF0E`, `DB_SHA256=AAC6FA597119034EB2E21F96399F114433699DDA05D2DBF4A6296E9A3C0C83FA`.
+- `%APPDATA%\Fateqviz` после: `FILE_COUNT=79`, `LISTING_HASH=512347E6F3E163B08DFA95945D5A1B62CF08839E7B1082CE88F2593AEC93FF0E`, `DB_SHA256=AAC6FA597119034EB2E21F96399F114433699DDA05D2DBF4A6296E9A3C0C83FA`.
+- Полностью идентичны.
+
+---
+
 # Этап A3: Мобильный UI для Главной, Папок, Редактора, CardRow и Модалок
 
 ## Что сделано

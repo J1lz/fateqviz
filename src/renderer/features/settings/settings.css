@@ -187,3 +187,71 @@
   font: 400 13px/1.35 var(--font-body);
   color: var(--color-ink-soft);
 }
+
+:root[data-platform='android'] .settings-switch,
+:root[data-platform='android'] .settings-tts__select {
+  min-height: 44px;
+}
+
+@media (max-width: 768px), (max-height: 500px) {
+  .settings-switch,
+  .settings-tts__select {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 768px) {
+  .settings-stage .settings__body {
+    padding: 8px 10px 12px;
+  }
+  .settings__scroll {
+    padding: 2px 2px 8px;
+  }
+  .settings-panel {
+    padding: 10px 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .settings-stage .settings__body {
+    padding: 6px 8px 10px;
+  }
+  .settings__hint-pill {
+    padding: 4px 8px;
+    font-size: 12px;
+    white-space: normal;
+    text-align: right;
+    max-width: 100%;
+  }
+  .settings-panel {
+    padding: 10px;
+  }
+  .settings-row__info {
+    flex-basis: 100%;
+  }
+  .settings-row__control {
+    width: 100%;
+  }
+  .settings-pills {
+    width: 100%;
+  }
+  .settings-pills .pill {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .settings-tts__select {
+    flex: 1 1 100%;
+    width: 100%;
+  }
+  .settings-tts__test {
+    width: 100%;
+    justify-content: center;
+  }
+}
+
+@media (max-height: 500px) {
+  .settings-stage .settings__body {
+    gap: 6px;
+    padding: 6px 12px 10px;
+  }
+}

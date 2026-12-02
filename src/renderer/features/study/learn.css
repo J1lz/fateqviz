@@ -377,3 +377,129 @@
   justify-content: center;
   gap: 12px;
 }
+
+:root[data-platform='android'] .learn__opt {
+  min-height: 48px;
+}
+:root[data-platform='android'] .learn__input,
+:root[data-platform='android'] .learn__submit,
+:root[data-platform='android'] .learn__continue {
+  min-height: 44px;
+}
+
+@media (max-width: 768px), (max-height: 500px) {
+  .learn__opt {
+    min-height: 48px;
+  }
+  .learn__input,
+  .learn__submit,
+  .learn__continue {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 768px) {
+  .learn-stage .learn__body {
+    padding: 8px 10px 12px;
+  }
+  .learn__meta {
+    flex-wrap: wrap;
+    gap: 8px 12px;
+    padding: 0;
+  }
+  .learn__set-title {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .learn__bar {
+    flex: 1 1 160px;
+    min-width: 0;
+  }
+  .learn__workspace {
+    flex: none;
+    justify-content: flex-start;
+  }
+  .learn__feedback-info {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 600px) {
+  .learn-finish__stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .learn__options {
+    grid-template-columns: 1fr;
+  }
+  .learn__opt {
+    min-height: 48px;
+    padding: 10px 12px;
+  }
+}
+
+@media (max-width: 480px) {
+  .learn-stage .learn__body {
+    padding: 6px 8px 10px;
+  }
+  .learn__progress {
+    padding: 4px 10px;
+    font-size: 12.5px;
+    white-space: normal;
+    text-align: right;
+    max-width: 100%;
+  }
+  .learn__set-title,
+  .learn__bar {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .learn__prompt-inner {
+    padding: 8px 12px 10px;
+  }
+  .learn__typed {
+    flex-direction: column;
+  }
+  .learn__input {
+    width: 100%;
+    min-height: 44px;
+  }
+  .learn__submit {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+  }
+  .learn__feedback {
+    padding: 10px;
+    gap: 8px;
+  }
+  .learn__feedback-info {
+    flex: 1 1 100%;
+    min-width: 0;
+  }
+  .learn__continue {
+    width: 100%;
+    min-height: 44px;
+  }
+  .learn-finish__inner {
+    padding: 14px 12px;
+    gap: 12px;
+  }
+}
+
+@media (max-height: 500px) {
+  .learn-stage .learn__body {
+    gap: 6px;
+    padding: 6px 12px 10px;
+  }
+  .learn__workspace {
+    flex: none;
+    gap: 8px;
+  }
+  .learn__prompt-body {
+    min-height: 44px;
+    max-height: 84px;
+  }
+}

@@ -257,6 +257,7 @@
   display: flex;
   align-items: stretch;
   width: 100%;
+  min-width: 0;
   min-height: 48px;
   padding: 0;
   background: var(--color-paper);
@@ -619,4 +620,107 @@
   flex-wrap: wrap;
   justify-content: center;
   gap: 12px;
+}
+
+:root[data-platform='android'] .test-type-toggle,
+:root[data-platform='android'] .test-bar,
+:root[data-platform='android'] .test-match-select,
+:root[data-platform='android'] .test-written__input,
+:root[data-platform='android'] .test-config__input {
+  min-height: 44px;
+}
+
+@media (max-width: 768px), (max-height: 500px) {
+  .test-type-toggle,
+  .test-bar,
+  .test-match-select,
+  .test-written__input,
+  .test-config__input {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 768px) {
+  .test-stage .test__body {
+    padding: 8px 10px 12px;
+  }
+  .test__scroll {
+    padding: 4px 2px 10px;
+  }
+  .test-card__inner {
+    padding: 12px 14px;
+    gap: 12px;
+  }
+}
+
+@media (max-width: 600px) {
+  .test-match-row {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .test-match-row__control {
+    width: 100%;
+  }
+}
+
+@media (max-width: 480px) {
+  .test-stage .test__body {
+    padding: 6px 8px 10px;
+  }
+  .test__status {
+    padding: 4px 10px;
+    font-size: 12.5px;
+    white-space: normal;
+    text-align: right;
+    max-width: 100%;
+  }
+  .test-card__inner {
+    padding: 10px 12px;
+    gap: 10px;
+  }
+  .test-config__input {
+    width: 100%;
+    max-width: 180px;
+  }
+  .test-config__type-grid {
+    grid-template-columns: 1fr;
+    gap: 8px;
+  }
+  .test-bars--tf {
+    gap: 8px;
+  }
+  .test-bar__tab {
+    width: 38px;
+  }
+  .test-bar__body {
+    padding: 8px 10px;
+  }
+  .test-submit-btn {
+    width: 100%;
+    min-width: 0;
+  }
+  .test-results .test-card__inner {
+    padding: 10px 12px;
+  }
+  .test-results__summary {
+    gap: 8px;
+  }
+  .test-results__metric {
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    padding: 8px;
+    text-align: center;
+  }
+}
+
+@media (max-height: 500px) {
+  .test-stage .test__body {
+    gap: 6px;
+    padding: 6px 12px 10px;
+  }
+  .test-card__inner {
+    padding: 10px 14px;
+    gap: 10px;
+  }
 }

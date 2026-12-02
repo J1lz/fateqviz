@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState, type TouchEvent } from 'react'
 import type { SetWithCount } from '../../../shared/dbTypes'
 import { cardImageUrl } from '../../../shared/media'
 import { useI18n } from '../../i18n'
@@ -11,6 +11,7 @@ import {
   canNext,
   canPrev,
   cardFaces,
+  classifyFlashcardSwipe,
   currentCard,
   flipCard,
   initFlashcards,
@@ -98,6 +99,54 @@ export function FlashcardsPage({
       return { state: next, seq: cur.seq + 1, dir: 'next' }
     })
   }, [])
+
+  const touchStartRef = useRef<{ id: number; x: number; y: number } | null>(null)
+  const suppressClickUntilRef = useRef(0)
+
+  const onCardTouchStart = useCallback((e: TouchEvent<HTMLDivElement>) => {
+    suppressClickUntilRef.current = 0
+    if (e.touches.length !== 1) {
+      touchStartRef.current = null
+      return
+    }
+    const touch = e.touches[0]
+    touchStartRef.current = { id: touch.identifier, x: touch.clientX, y: touch.clientY }
+  }, [])
+
+  const onCardTouchEnd = useCallback(
+    (e: TouchEvent<HTMLDivElement>) => {
+      const start = touchStartRef.current
+      touchStartRef.current = null
+      if (!start) return
+      let match: { clientX: number; clientY: number } | null = null
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        if (e.changedTouches[i].identifier === start.id) {
+          match = e.changedTouches[i]
+          break
+        }
+      }
+      if (!match) return
+      const dir = classifyFlashcardSwipe(match.clientX - start.x, match.clientY - start.y)
+      if (!dir) return
+      suppressClickUntilRef.current = Date.now() + 400
+      if (dir === 'next') onNext()
+      else onPrev()
+    },
+    [onNext, onPrev]
+  )
+
+  const onCardTouchCancel = useCallback(() => {
+    touchStartRef.current = null
+  }, [])
+
+  const onCardClick = useCallback(() => {
+    if (suppressClickUntilRef.current > 0) {
+      const until = suppressClickUntilRef.current
+      suppressClickUntilRef.current = 0
+      if (Date.now() <= until) return
+    }
+    onFlip()
+  }, [onFlip])
 
   const onShuffle = useCallback(() => {
     setSession((cur) => (cur ? { state: toggleShuffle(cur.state), seq: cur.seq + 1, dir: 'none' } : cur))
@@ -269,7 +318,10 @@ export function FlashcardsPage({
                   data-testid="flashcard"
                   data-side={side}
                   aria-label={`${t.flipCard}: ${sideText}`}
-                  onClick={onFlip}
+                  onClick={onCardClick}
+                  onTouchStart={onCardTouchStart}
+                  onTouchEnd={onCardTouchEnd}
+                  onTouchCancel={onCardTouchCancel}
                 >
                   <div key={session.seq} className={`fcard__motion${motionClass}`}>
                     <div

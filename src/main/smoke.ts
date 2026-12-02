@@ -2040,8 +2040,8 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await until(async () => (await count('deck')) === 5)
     a.stage15Audit = stage15Audit
 
-    // Stage A3: real Chromium mobile-viewport layout checks via CDP Emulation.setDeviceMetricsOverride
-    const checkMobileViewport = async (width: number, height: number) => {
+    // Stage A3 + A4: real Chromium mobile-viewport layout checks via CDP Emulation.setDeviceMetricsOverride
+    const checkMobileViewport = async (width: number, height: number, includeFullStudy: boolean) => {
       await wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {
         width,
         height,
@@ -2216,19 +2216,431 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
       await click('confirm-cancel')
       await gone('dialog')
 
+      // Stage A4: Flashcards mobile layout (+ real touch swipe on portrait)
+      await click('btn-study')
+      await waitFor('flashcards')
+      await flashcardsLoaded()
+      await wait(60)
+      const flashcards = await js<{
+        noHorizOverflow: boolean
+        cardFitsViewport: boolean
+        cardHeight: number
+        minControlHeight: number
+        bodyFlatPaper: boolean
+      }>(`(() => {
+        const probe = document.createElement('div')
+        probe.style.backgroundColor = 'var(--color-paper)'
+        document.body.appendChild(probe)
+        const paperRgb = getComputedStyle(probe).backgroundColor
+        probe.remove()
+
+        const card = ${q('flashcard')}
+        const cr = card?.getBoundingClientRect()
+        const ctrls = ['btn-prev', 'btn-star', 'btn-speak', 'btn-next']
+          .map((id) => document.querySelector('[data-testid="' + id + '"]')?.getBoundingClientRect().height ?? 0)
+          .filter((h) => h > 0)
+        const bodies = [...document.querySelectorAll('.fcard__body')]
+        const bodyFlatPaper =
+          bodies.length > 0 &&
+          bodies.every((el) => {
+            const s = getComputedStyle(el)
+            return s.backgroundColor === paperRgb && s.backgroundImage === 'none'
+          })
+        return {
+          noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+          cardFitsViewport: !!cr && cr.left >= 0 && cr.right <= window.innerWidth + 1,
+          cardHeight: cr ? cr.height : 0,
+          minControlHeight: ctrls.length === 4 ? Math.min(...ctrls) : 0,
+          bodyFlatPaper
+        }
+      })()`)
+
+      let flashcardsSwipe: { leftMovedNextNoFlip: boolean; rightMovedPrevNoFlip: boolean } | null = null
+      if (includeFullStudy) {
+        await js(`(() => {
+          const el = ${q('flashcard')}
+          const t1 = new Touch({ identifier: 7, target: el, clientX: 250, clientY: 320, pageX: 250, pageY: 320 })
+          el.dispatchEvent(new TouchEvent('touchstart', { touches: [t1], targetTouches: [t1], changedTouches: [t1], bubbles: true, cancelable: true }))
+          const t2 = new Touch({ identifier: 7, target: el, clientX: 130, clientY: 324, pageX: 130, pageY: 324 })
+          el.dispatchEvent(new TouchEvent('touchend', { touches: [], targetTouches: [], changedTouches: [t2], bubbles: true, cancelable: true }))
+          el.click()
+        })()`)
+        await until(async () => (await text('study-progress')) === '2 / 4')
+        const leftMovedNextNoFlip =
+          (await text('study-progress')) === '2 / 4' &&
+          (await js<string>(`${q('flashcard')}?.dataset.side ?? ''`)) === 'front'
+
+        await js(`(() => {
+          const el = ${q('flashcard')}
+          const t1 = new Touch({ identifier: 8, target: el, clientX: 110, clientY: 320, pageX: 110, pageY: 320 })
+          el.dispatchEvent(new TouchEvent('touchstart', { touches: [t1], targetTouches: [t1], changedTouches: [t1], bubbles: true, cancelable: true }))
+          const t2 = new Touch({ identifier: 8, target: el, clientX: 230, clientY: 325, pageX: 230, pageY: 325 })
+          el.dispatchEvent(new TouchEvent('touchend', { touches: [], targetTouches: [], changedTouches: [t2], bubbles: true, cancelable: true }))
+          el.click()
+        })()`)
+        await until(async () => (await text('study-progress')) === '1 / 4')
+        const rightMovedPrevNoFlip =
+          (await text('study-progress')) === '1 / 4' &&
+          (await js<string>(`${q('flashcard')}?.dataset.side ?? ''`)) === 'front'
+        flashcardsSwipe = { leftMovedNextNoFlip, rightMovedPrevNoFlip }
+      }
+      await click('btn-study-back')
+      await waitFor('editor')
+      await editorLoaded()
+
+      // Stage A4: Match mobile layout (both portrait and landscape)
+      await click('btn-match')
+      await waitFor('match')
+      await matchLoaded()
+      await wait(60)
+      const match = await js<{
+        noHorizOverflow: boolean
+        cols: number
+        tileCount: number
+        minTileHeight: number
+        tilesFlatPaper: boolean
+      }>(`(() => {
+        const probe = document.createElement('div')
+        probe.style.backgroundColor = 'var(--color-paper)'
+        document.body.appendChild(probe)
+        const paperRgb = getComputedStyle(probe).backgroundColor
+        probe.remove()
+
+        const board = ${q('match-board')}
+        const cols = board ? getComputedStyle(board).gridTemplateColumns.trim().split(' ').filter(Boolean).length : 0
+        const tiles = [...document.querySelectorAll('[data-testid="match-tile"]')]
+        const heights = tiles.map((el) => el.getBoundingClientRect().height)
+        const tilesFlatPaper =
+          tiles.length > 0 &&
+          tiles.every((el) => {
+            const s = getComputedStyle(el)
+            return s.backgroundColor === paperRgb && s.backgroundImage === 'none'
+          })
+        return {
+          noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+          cols,
+          tileCount: tiles.length,
+          minTileHeight: heights.length ? Math.min(...heights) : 0,
+          tilesFlatPaper
+        }
+      })()`)
+      await click('btn-match-back')
+      await waitFor('editor')
+      await editorLoaded()
+
+      let learn: {
+        noHorizOverflow: boolean
+        oneColOptions: boolean
+        minOptHeight: number
+        flatPaper: boolean
+      } | null = null
+      let test: {
+        configNoHorizOverflow: boolean
+        minConfigControlHeight: number
+        configFlatPaper: boolean
+        activeNoHorizOverflow: boolean
+        hasBars: boolean
+        hasMatchSelects: boolean
+        minBarHeight: number
+        minSelectHeight: number
+        matchRowStacked: boolean
+        activeFlatPaper: boolean
+      } | null = null
+
+      if (includeFullStudy) {
+        // Stage A4: Learn mobile layout (read-only, no DB writes)
+        await click('btn-learn')
+        await waitFor('learn')
+        await learnLoaded()
+        await wait(60)
+        learn = await js(`(() => {
+          const probe = document.createElement('div')
+          probe.style.backgroundColor = 'var(--color-paper)'
+          document.body.appendChild(probe)
+          const paperRgb = getComputedStyle(probe).backgroundColor
+          probe.remove()
+
+          const grid = document.querySelector('.learn__options')
+          const cols = grid ? getComputedStyle(grid).gridTemplateColumns.trim().split(' ').filter(Boolean).length : 0
+          const opts = [...document.querySelectorAll('[data-testid="learn-option"]')]
+          let stacked = false
+          if (opts.length >= 2) {
+            const r0 = opts[0].getBoundingClientRect()
+            const r1 = opts[1].getBoundingClientRect()
+            stacked = r1.top >= r0.bottom - 1 && Math.abs(r0.left - r1.left) <= 2
+          }
+          const heights = opts.map((el) => el.getBoundingClientRect().height)
+          const promptBody = document.querySelector('.learn__prompt-body')
+          const surfaces = promptBody ? [promptBody, ...opts] : opts
+          const flatPaper =
+            surfaces.length >= 3 &&
+            surfaces.every((el) => {
+              const s = getComputedStyle(el)
+              return s.backgroundColor === paperRgb && s.backgroundImage === 'none'
+            })
+          return {
+            noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+            oneColOptions: cols === 1 && stacked,
+            minOptHeight: heights.length ? Math.min(...heights) : 0,
+            flatPaper
+          }
+        })()`)
+        await click('btn-learn-back')
+        await waitFor('editor')
+        await editorLoaded()
+
+        // Stage A4: Test mobile layout (config + active MCQ & matching, read-only, no submit)
+        await click('btn-test')
+        await waitFor('test')
+        await testLoaded()
+        await wait(60)
+        const testConfig = await js<{
+          configNoHorizOverflow: boolean
+          minConfigControlHeight: number
+          configFlatPaper: boolean
+        }>(`(() => {
+          const probe = document.createElement('div')
+          probe.style.backgroundColor = 'var(--color-paper)'
+          document.body.appendChild(probe)
+          const paperRgb = getComputedStyle(probe).backgroundColor
+          probe.remove()
+
+          const toggles = [...document.querySelectorAll('.test-type-toggle')]
+          const countInp = ${q('test-count')}
+          const ctrls = countInp ? [...toggles, countInp] : toggles
+          const heights = ctrls.map((el) => el.getBoundingClientRect().height)
+          const flatPaper =
+            ctrls.length >= 5 &&
+            ctrls.every((el) => {
+              const s = getComputedStyle(el)
+              return s.backgroundColor === paperRgb && s.backgroundImage === 'none'
+            })
+          return {
+            configNoHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+            minConfigControlHeight: heights.length ? Math.min(...heights) : 0,
+            configFlatPaper: flatPaper
+          }
+        })()`)
+
+        await click('test-type-truefalse')
+        await click('test-type-written')
+        await click('btn-test-start')
+        await until(() => js<boolean>(`document.querySelectorAll('.test-bar').length >= 2 && document.querySelectorAll('.test-match-select').length >= 2`))
+        await wait(60)
+        const testActive = await js<{
+          activeNoHorizOverflow: boolean
+          hasBars: boolean
+          hasMatchSelects: boolean
+          minBarHeight: number
+          minSelectHeight: number
+          matchRowStacked: boolean
+          activeFlatPaper: boolean
+        }>(`(() => {
+          const probe = document.createElement('div')
+          probe.style.backgroundColor = 'var(--color-paper)'
+          document.body.appendChild(probe)
+          const paperRgb = getComputedStyle(probe).backgroundColor
+          probe.remove()
+
+          const bars = [...document.querySelectorAll('.test-bar')]
+          const bodies = [...document.querySelectorAll('.test-bar__body')]
+          const selects = [...document.querySelectorAll('.test-match-select')]
+          const firstRow = document.querySelector('.test-match-row')
+          const termEl = firstRow?.querySelector('.test-match-row__term')
+          const ctrlEl = firstRow?.querySelector('.test-match-row__control')
+          let matchRowStacked = false
+          if (termEl && ctrlEl) {
+            const tr = termEl.getBoundingClientRect()
+            const cr = ctrlEl.getBoundingClientRect()
+            matchRowStacked = cr.top >= tr.bottom - 1
+          }
+          const surfaces = [...bodies, ...selects]
+          const activeFlatPaper =
+            surfaces.length >= 4 &&
+            surfaces.every((el) => {
+              const s = getComputedStyle(el)
+              return s.backgroundColor === paperRgb && s.backgroundImage === 'none'
+            })
+          return {
+            activeNoHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+            hasBars: bars.length >= 2,
+            hasMatchSelects: selects.length >= 2,
+            minBarHeight: bars.length ? Math.min(...bars.map((el) => el.getBoundingClientRect().height)) : 0,
+            minSelectHeight: selects.length ? Math.min(...selects.map((el) => el.getBoundingClientRect().height)) : 0,
+            matchRowStacked,
+            activeFlatPaper
+          }
+        })()`)
+        test = { ...testConfig, ...testActive }
+        await click('btn-test-back')
+        await waitFor('editor')
+        await editorLoaded()
+      }
+
       await click('btn-back')
       await waitFor('home')
       await homeLoaded()
       await until(async () => (await count('deck')) === 5)
 
-      return { home, newSetDialog, editor, confirmDialog }
+      let review: {
+        frontNoHorizOverflow: boolean
+        noHorizOverflow: boolean
+        twoColRatings: boolean
+        minRateBtnHeight: number
+        flatPaper: boolean
+      } | null = null
+      let stats: {
+        noHorizOverflow: boolean
+        hasChart: boolean
+        cardRowCount: number
+        minToggleHeight: number
+        flatPaper: boolean
+      } | null = null
+      let settings: {
+        noHorizOverflow: boolean
+        minSwitchHeight: number
+        minPillHeight: number
+        selectHeight: number
+        flatPaper: boolean
+      } | null = null
+
+      if (includeFullStudy) {
+        // Stage A4: Review mobile layout (reveal without rating, read-only)
+        await click('btn-review-due')
+        await waitFor('review')
+        await reviewLoaded()
+        await waitFor('btn-review-reveal')
+        await wait(60)
+        const frontNoHorizOverflow = await js<boolean>('document.documentElement.scrollWidth <= window.innerWidth')
+        await click('btn-review-reveal')
+        await waitFor('review-answer')
+        await wait(60)
+        const reviewAfter = await js<{
+          noHorizOverflow: boolean
+          twoColRatings: boolean
+          minRateBtnHeight: number
+          flatPaper: boolean
+        }>(`(() => {
+          const probe = document.createElement('div')
+          probe.style.backgroundColor = 'var(--color-paper)'
+          document.body.appendChild(probe)
+          const paperRgb = getComputedStyle(probe).backgroundColor
+          probe.remove()
+
+          const grid = document.querySelector('.review__ratings')
+          const cols = grid ? getComputedStyle(grid).gridTemplateColumns.trim().split(' ').filter(Boolean).length : 0
+          const btns = [1, 2, 3, 4].map((i) => document.querySelector('[data-testid="btn-rate-' + i + '"]')).filter(Boolean)
+          let twoColRatings = false
+          if (btns.length === 4) {
+            const r0 = btns[0].getBoundingClientRect()
+            const r1 = btns[1].getBoundingClientRect()
+            const r2 = btns[2].getBoundingClientRect()
+            twoColRatings = cols === 2 && Math.abs(r0.top - r1.top) <= 2 && r1.left > r0.right && r2.top >= r0.bottom - 1
+          }
+          const body = document.querySelector('.review-card__body')
+          const surfaces = body ? [body, ...btns] : btns
+          const flatPaper =
+            surfaces.length === 5 &&
+            surfaces.every((el) => {
+              const s = getComputedStyle(el)
+              return s.backgroundColor === paperRgb && s.backgroundImage === 'none'
+            })
+          return {
+            noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+            twoColRatings,
+            minRateBtnHeight: btns.length === 4 ? Math.min(...btns.map((el) => el.getBoundingClientRect().height)) : 0,
+            flatPaper
+          }
+        })()`)
+        review = { frontNoHorizOverflow, ...reviewAfter }
+        await click('btn-review-back')
+        await waitFor('home')
+        await homeLoaded()
+
+        // Stage A4: Stats mobile layout (expanded set with card history rows + 14-day chart)
+        await click('btn-stats')
+        await waitFor('stats')
+        await statsLoaded()
+        await js(
+          `document.querySelector('[data-testid="stats-set-row"][data-set-id="${smokeSetId}"] [data-testid="btn-set-history"]').click()`
+        )
+        await until(() => js<boolean>(`${q('stats-card-history')}?.getAttribute('data-loaded') === 'true'`))
+        await wait(60)
+        stats = await js(`(() => {
+          const probe = document.createElement('div')
+          probe.style.backgroundColor = 'var(--color-paper)'
+          document.body.appendChild(probe)
+          const paperRgb = getComputedStyle(probe).backgroundColor
+          probe.remove()
+
+          const chart = document.querySelector('.stats-chart')
+          const rows = [...document.querySelectorAll('[data-testid="stats-card-row"]')]
+          const toggles = [...document.querySelectorAll('.stats-set__toggle')]
+          const panels = [...document.querySelectorAll('.stats-panel')]
+          const surfaces = [...panels, ...(chart ? [chart] : []), ...rows]
+          const flatPaper =
+            surfaces.length >= 5 &&
+            surfaces.every((el) => {
+              const s = getComputedStyle(el)
+              return s.backgroundColor === paperRgb && s.backgroundImage === 'none'
+            })
+          return {
+            noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+            hasChart: !!chart,
+            cardRowCount: rows.length,
+            minToggleHeight: toggles.length ? Math.min(...toggles.map((el) => el.getBoundingClientRect().height)) : 0,
+            flatPaper
+          }
+        })()`)
+        await click('btn-stats-back')
+        await waitFor('home')
+        await homeLoaded()
+
+        // Stage A4: Settings mobile layout
+        await click('btn-settings')
+        await waitFor('settings')
+        await settingsLoaded()
+        await wait(60)
+        settings = await js(`(() => {
+          const probe = document.createElement('div')
+          probe.style.backgroundColor = 'var(--color-paper)'
+          document.body.appendChild(probe)
+          const paperRgb = getComputedStyle(probe).backgroundColor
+          probe.remove()
+
+          const switches = [...document.querySelectorAll('.settings-switch')]
+          const pills = [...document.querySelectorAll('.settings-pills .pill')]
+          const sel = document.querySelector('.settings-tts__select')
+          const panels = [...document.querySelectorAll('.settings-panel')]
+          const rows = [...document.querySelectorAll('.settings-row')]
+          const surfaces = [...panels, ...rows, ...(sel ? [sel] : [])]
+          const flatPaper =
+            surfaces.length >= 6 &&
+            surfaces.every((el) => {
+              const s = getComputedStyle(el)
+              return s.backgroundColor === paperRgb && s.backgroundImage === 'none'
+            })
+          return {
+            noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+            minSwitchHeight: switches.length ? Math.min(...switches.map((el) => el.getBoundingClientRect().height)) : 0,
+            minPillHeight: pills.length ? Math.min(...pills.map((el) => el.getBoundingClientRect().height)) : 0,
+            selectHeight: sel ? sel.getBoundingClientRect().height : 0,
+            flatPaper
+          }
+        })()`)
+        await click('btn-settings-back')
+        await waitFor('home')
+        await homeLoaded()
+      }
+
+      return { home, newSetDialog, editor, confirmDialog, flashcards, flashcardsSwipe, match, learn, test, review, stats, settings }
     }
 
     const mobileAttachedHere = !wc.debugger.isAttached()
     if (mobileAttachedHere) wc.debugger.attach('1.3')
     try {
-      a.mobilePortrait = await checkMobileViewport(360, 800)
-      a.mobileLandscape = await checkMobileViewport(800, 360)
+      a.mobilePortrait = await checkMobileViewport(360, 800, true)
+      a.mobileLandscape = await checkMobileViewport(800, 360, false)
     } finally {
       await wc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride').catch(() => undefined)
       if (mobileAttachedHere && wc.debugger.isAttached()) wc.debugger.detach()
