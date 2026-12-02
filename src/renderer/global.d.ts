@@ -1,4 +1,4 @@
-import type { BackupApi, DbApi, MediaApi, Result } from '../shared/dbTypes'
+import type { BackupApi, DbApi, MediaApi, Result, TtsApi } from '../shared/dbTypes'
 
 export type AppPlatform = 'desktop' | 'android'
 
@@ -7,6 +7,7 @@ export interface FateqvizApi {
   db: DbApi
   backup: BackupApi
   media: MediaApi
+  tts?: TtsApi
   copyText(text: string): Promise<Result<true>>
   minimize(): void
   toggleMaximize(): void

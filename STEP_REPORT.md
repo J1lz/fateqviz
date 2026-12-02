@@ -1,3 +1,56 @@
+# Этап A5: Нативная озвучка (TTS) и картинки карточек на Android
+
+## Что сделано
+- **Общие URL-хелперы и типизация TTS (`src/shared/media.ts`, `src/shared/tts.ts`, `src/shared/dbTypes.ts`, `src/renderer/global.d.ts`)**:
+  - В `src/shared/media.ts` экспортирована константа `ANDROID_MEDIA_PREFIX = '/__fateqviz_media__/'`, а `cardImageUrl(imagePath, platform?)` теперь проверяет имя файла через `isValidMediaFilename` и при `platform === 'android'` (или автоопределении по `window.fateqviz.platform === 'android'`) возвращает same-origin путь `/__fateqviz_media__/<filename>`, сохраняя `fateqviz-media://card/<filename>` на Windows-десктопе.
+  - В `src/shared/tts.ts` определены `TtsSpeakInput` и `TtsApi` (`getVoices`, `speak`, `stop`) с реэкспортом в `src/shared/dbTypes.ts`; в `src/renderer/global.d.ts` добавлено опциональное поле `tts?: TtsApi` (`src/preload/index.ts` не изменялся, десктоп продолжает использовать `window.speechSynthesis`).
+- **Нативная офлайн-озвучка Android (`android/app/src/main/AndroidManifest.xml`, `android/app/src/main/java/com/fateqviz/app/FateqvizTts.java`)**:
+  - В `AndroidManifest.xml` добавлена секция `<queries>` с `android.intent.action.TTS_SERVICE` для привязки `TextToSpeech` на Android 11+ (разрешения `INTERNET`, `READ_EXTERNAL_STORAGE`, `READ_MEDIA_IMAGES` не добавлялись).
+  - Реализован `FateqvizTts.java` на чистой Java поверх `android.speech.tts.TextToSpeech`: ленивая потокобезопасная инициализация с `CountDownLatch` (таймаут 5 с вне UI-потока), перечисление только офлайн-голосов (`!isNetworkConnectionRequired()`, исключение `notInstalled` и сетевых фич, резервный опрос `isLanguageAvailable` для `en-US`/`ru-RU`, дедупликация и стабильная сортировка), прерывание предыдущего высказывания без утечек `PluginCall`, `UtteranceProgressListener` (`onDone`/`onError`/`onStop`), `stop()` и `shutdown()`.
+- **Нативные картинки карточек и same-origin отдача в WebView (`android/app/src/main/java/com/fateqviz/app/FateqvizMedia.java`, `FateqvizDb.java`, `FateqvizPlugin.java`, `MainActivity.java`)**:
+  - Реализован `FateqvizMedia.java`: приватная папка `context.getFilesDir()/media`, ограниченное чтение из `ContentResolver` не более `5 MB + 1` байт без риска OOM, проверка пустых файлов, magic bytes (`PNG`, `JPEG`, `GIF87a`/`GIF89a`, `WebP`) и необязательного расширения из `OpenableColumns.DISPLAY_NAME`, генерация имен `img-<24-hex>.<ext>` через `SecureRandom`, проверка `^[a-zA-Z0-9._-]+$`, `getCanonicalFile()` и запрет симлинков, очистка файлов-сирот (`cleanupOrphanMedia`) и `serveMediaRequest(Context, Uri)` с заголовками `X-Content-Type-Options: nosniff` и `Cache-Control: no-store` (404 при промахе/обходе пути).
+  - В `FateqvizDb.java` открыт `getCard`, добавлены `setCardImage`, `getCardImagePath`, `listSetImagePaths`, `countCardsByImagePath`.
+  - В `MainActivity.java` установлен подкласс `BridgeWebViewClient`, перехватывающий GET-запросы к `/__fateqviz_media__/` на локальном хосте Capacitor и делегирующий остальные запросы `super.shouldInterceptRequest`.
+  - В `FateqvizPlugin.java` добавлены `@PluginMethod` `mediaPickCardImage` (проверка существования карточки на DB-экзекьюторе, защита от параллельного запуска `AtomicBoolean`, системный `ActivityResultContracts.PickVisualMedia` `ImageOnly` с `@ActivityCallback onPickCardImageResult`, откат файла при ошибке БД и очистка заменяемого сироты), `mediaRemoveCardImage`, очистка сирот при `deleteCard` и `deleteSet`, а также `ttsGetVoices`, `ttsSpeak` и `ttsStop` на выделенном `ttsExecutor` (отдельно от DB-экзекьютора) с корректным завершением в `handleOnDestroy()`.
+- **TS-мосты и интеграция рендерера (`src/android/nativePlugin.ts`, `src/android/dbBridge.ts`, `src/android/mediaBridge.ts`, `src/android/ttsBridge.ts`, `src/renderer/platform.ts`, `src/renderer/features/study/useTts.ts`, `src/renderer/features/settings/SettingsPage.tsx`)**:
+  - Вынесен общий синглтон `getFateqvizNativePlugin()` в `src/android/nativePlugin.ts`, чтобы `registerPlugin('Fateqviz')` вызывался ровно один раз для `dbBridge`, `mediaBridge` и `ttsBridge` (предотвращает ошибку повторной регистрации плагина Capacitor).
+  - Созданы `src/android/mediaBridge.ts` (`vId` до вызова нативного кода, маскировка ошибок как `'Media error'`) и `src/android/ttsBridge.ts` (валидация текста и языка, нормализация голосов, маскировка ошибок как `'TTS error'`); оба моста подключены в `createAndroidBootstrapApi()` в `src/renderer/platform.ts`, а `backup` и `copyText` сохранены безопасными заглушками до этапа A6.
+  - В `src/renderer/features/study/useTts.ts` добавлена поддержка нативного `window.fateqviz?.tts` через экспортируемый `createNativeTtsController` (общий `selectVoiceForText`, уведомления `no-voices` / `missing-ru-voice` / `missing-en-voice`, монотонный счетчик запросов, остановка на повторе и при размонтировании) при 100% сохранении ветки `window.speechSynthesis` на десктопе.
+  - В `src/renderer/features/settings/SettingsPage.tsx` добавлена асинхронная загрузка голосов из `window.fateqviz.tts.getVoices()` с дедупликацией и защитой от размонтирования при полном сохранении десктопной ветки `window.speechSynthesis`.
+- **Автотесты (`tests/androidMediaTts.test.ts`, `tests/platform.test.tsx`)**:
+  - Создан `tests/androidMediaTts.test.ts` (`16` тестов): `cardImageUrl` для desktop/android и невалидных имен, `createAndroidMediaApi`, `createAndroidTtsApi`, `createNativeTtsController` (выбор EN/RU, `preferredVoiceUri`, `missing-ru-voice`, `no-voices`, отмена устаревших завершений), статические контракты `AndroidManifest.xml`, `FateqvizMedia.java`, `FateqvizTts.java`, `FateqvizPlugin.java`, `MainActivity.java`, отсутствие длинных тире и запрещенных брендов.
+  - Обновлен `tests/platform.test.tsx` для подключенных `api.media` и `api.tts`.
+- **Границы объема**: `package.json`, `package-lock.json`, `docs/LICENSES.md`, `THIRD-PARTY-NOTICES.md`, `src/renderer/index.html`, `src/preload/index.ts` и `src/renderer/features/import/*` не изменялись. Новые зависимости не добавлялись.
+
+## Результаты тестов и проверок (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 34 passed (34)`, `Tests 417 passed (417)`, `32.24s` (`smoke.test.ts` `32068ms`).
+- `npm run typecheck`: чисто (`0` ошибок).
+- Целевой прогон `npx vitest run tests/androidMediaTts.test.ts tests/media.test.ts tests/tts.test.ts tests/platform.test.tsx tests/androidDbBridge.test.ts tests/safety.test.ts tests/style.test.ts`: `Test Files 7 passed (7)`, `Tests 133 passed (133)`, `448ms`.
+- `npm run android:sync` (вне песочницы): чисто (`0` ошибок, `Sync finished in 0.059s`, обнаружен `@capacitor/app@9.0.2`).
+- Сборка debug APK в `android/` (`JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'`, `ANDROID_HOME='%LOCALAPPDATA%\Android\Sdk'`, `.\gradlew.bat assembleDebug --no-daemon`, вне песочницы): `BUILD SUCCESSFUL in 9s` (`90 actionable tasks: 10 executed, 80 up-to-date`), код `0`. Файл `android/app/build/outputs/apk/debug/app-debug.apk`: `5,140,031` байт, `SHA-256 = CB0FA4A799391B144C15A24EC13CD63625F28A32B770CC6BC7803D46566ED263`.
+- Точный вывод `C:\Users\User\AppData\Local\Android\Sdk\build-tools\36.0.0\aapt2.exe dump permissions android\app\build\outputs\apk\debug\app-debug.apk`:
+  - `package: com.fateqviz.app`
+  - `permission: com.fateqviz.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
+  - `uses-permission: name='com.fateqviz.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'`
+  - Разрешения `android.permission.INTERNET`, `READ_EXTERNAL_STORAGE` и `READ_MEDIA_IMAGES` полностью отсутствуют.
+- Полный Windows `npm test` три раза подряд после финальных правок (вне песочницы):
+  1. `Test Files 35 passed (35)`, `Tests 433 passed (433)`, `32.26s` (`smoke.test.ts` `32093ms`).
+  2. `Test Files 35 passed (35)`, `Tests 433 passed (433)`, `32.09s` (`smoke.test.ts` `31918ms`).
+  3. `Test Files 35 passed (35)`, `Tests 433 passed (433)`, `32.10s` (`smoke.test.ts` `31931ms`).
+- Аудит чистоты: `0` длинных тире (`\u2014`) во всех новых и измененных файлах, `0` запрещенных брендов, `0` сетевых вызовов в `src/`, `0` оставшихся процессов `electron`/`node`/`java` этого проекта, `git status -s` и `git diff --stat` строго в рамках этапа A5; коммиты и git-бандлы не создавались.
+
+## Выполнено и только прочитано
+- Выполнено: снимок `%APPDATA%\Fateqviz` до и после, базовый `npm test`, правки `src/shared/media.ts`, `src/shared/tts.ts`, `src/shared/dbTypes.ts`, `src/renderer/global.d.ts`, `src/renderer/platform.ts`, `src/android/dbBridge.ts`, `src/renderer/features/study/useTts.ts`, `src/renderer/features/settings/SettingsPage.tsx`, `android/app/src/main/AndroidManifest.xml`, `android/app/src/main/java/com/fateqviz/app/FateqvizDb.java`, `android/app/src/main/java/com/fateqviz/app/FateqvizPlugin.java`, `android/app/src/main/java/com/fateqviz/app/MainActivity.java`, `tests/platform.test.tsx`, `docs/CHECKLIST.md`, `STEP_REPORT.md`, создание `src/android/nativePlugin.ts`, `src/android/mediaBridge.ts`, `src/android/ttsBridge.ts`, `android/app/src/main/java/com/fateqviz/app/FateqvizTts.java`, `android/app/src/main/java/com/fateqviz/app/FateqvizMedia.java`, `tests/androidMediaTts.test.ts`, `npm run typecheck`, целевой `vitest`, `npm run android:sync`, `.\gradlew.bat assembleDebug --no-daemon`, `aapt2 dump permissions`, `npm test` x3 подряд, проверка процессов и `git status -s` / `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/ANDROID-PLAN.md`, `src/main/media.ts`, `src/main/mediaIpc.ts`, `src/main/db/repo.ts`, `src/shared/validate.ts`, `src/renderer/features/sets/imageControl.tsx`, `src/renderer/features/sets/draft.ts`, `src/renderer/features/study/FlashcardsPage.tsx`, `src/renderer/locales/en.json`, `android/app/build.gradle`, `android/variables.gradle`, `node_modules/@capacitor/android/capacitor/src/main/java/com/getcapacitor/{Bridge,BridgeActivity,BridgeWebViewClient,Plugin,PluginCall,PluginHandle}.java`, `tests/media.test.ts`, `tests/tts.test.ts`, `tests/safety.test.ts`, `tests/androidDbBridge.test.ts`.
+- Не проверялось: ручная проверка `android/app/build/outputs/apk/debug/app-debug.apk` на реальном Android-телефоне или эмуляторе в режиме «В самолете» (выбор, замена и удаление картинки через системный Photo Picker, отображение в редакторе и карточках, очистка файлов при удалении карточки/набора, озвучка EN/RU и выбор офлайн-голоса в настройках; проверяется пользователем вручную).
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `COUNT=79`, `LIST_HASH=b94fa1321d845476202be9baa3c887e1bd6a585e3553a322978998c6f856748a`, `DB_SHA256=aac6fa597119034eb2e21f96399f114433699dda05d2dbf4a6296e9a3c0c83fa`.
+- `%APPDATA%\Fateqviz` после: `COUNT=79`, `LIST_HASH=b94fa1321d845476202be9baa3c887e1bd6a585e3553a322978998c6f856748a`, `DB_SHA256=aac6fa597119034eb2e21f96399f114433699dda05d2dbf4a6296e9a3c0c83fa`.
+- Полностью идентичны.
+
+---
+
 # Этап A4: Мобильный UI для 5 режимов учебы, Статистики и Настроек
 
 ## Что сделано

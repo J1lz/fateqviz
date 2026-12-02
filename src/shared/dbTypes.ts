@@ -14,6 +14,7 @@ import type {
   StudyAnswerEntry,
   StudyLogMode
 } from './stats'
+import type { TtsApi, TtsLang, TtsSpeakInput, TtsVoiceInfo } from './tts'
 
 export type {
   AppSettings,
@@ -31,7 +32,11 @@ export type {
   StatsTotals,
   StudyAnswerEntry,
   StudyLogMode,
-  ThemeMode
+  ThemeMode,
+  TtsApi,
+  TtsLang,
+  TtsSpeakInput,
+  TtsVoiceInfo
 }
 
 export interface Folder {

@@ -1,3 +1,5 @@
+import type { Result } from './dbTypes'
+
 export type TtsLang = 'ru-RU' | 'en-US'
 export type TtsFallbackLang = 'ru' | 'en'
 export type TtsSelectionStatus = 'ok' | 'no-voices' | 'missing-lang-voice'
@@ -8,6 +10,18 @@ export interface TtsVoiceInfo {
   lang: string
   localService?: boolean
   default?: boolean
+}
+
+export interface TtsSpeakInput {
+  text: string
+  lang: TtsLang
+  voiceUri?: string | null
+}
+
+export interface TtsApi {
+  getVoices(): Promise<Result<TtsVoiceInfo[]>>
+  speak(input: TtsSpeakInput): Promise<Result<true>>
+  stop(): Promise<Result<true>>
 }
 
 export interface SelectVoiceOptions {

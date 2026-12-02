@@ -1,7 +1,9 @@
 import { App } from '@capacitor/app'
 import { Capacitor, type PluginListenerHandle } from '@capacitor/core'
 import { createAndroidDbApi } from '../android/dbBridge'
-import type { BackupApi, DbApi, MediaApi, Result } from '../shared/dbTypes'
+import { createAndroidMediaApi } from '../android/mediaBridge'
+import { createAndroidTtsApi } from '../android/ttsBridge'
+import type { BackupApi, DbApi, MediaApi, Result, TtsApi } from '../shared/dbTypes'
 import type { AppPlatform, FateqvizApi } from './global'
 
 const ANDROID_STUB_ERROR = 'Android storage is not initialized yet'
@@ -29,16 +31,15 @@ function createAndroidBootstrapApi(): FateqvizApi {
     cancelRestore: () => androidStubFail()
   }
 
-  const media: MediaApi = {
-    pickCardImage: () => androidStubFail(),
-    removeCardImage: () => androidStubFail()
-  }
+  const media: MediaApi = createAndroidMediaApi()
+  const tts: TtsApi = createAndroidTtsApi()
 
   return {
     platform: 'android',
     db,
     backup,
     media,
+    tts,
     copyText: () => androidStubFail(),
     minimize: () => {},
     toggleMaximize: () => {},

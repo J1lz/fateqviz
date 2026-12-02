@@ -1,5 +1,6 @@
 export const MEDIA_PROTOCOL = 'fateqviz-media'
 export const MEDIA_HOST = 'card'
+export const ANDROID_MEDIA_PREFIX = '/__fateqviz_media__/'
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
 export const ALLOWED_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'webp', 'gif'] as const
@@ -15,7 +16,17 @@ export function isValidMediaFilename(filename: string): boolean {
   return EXT_RE.test(filename)
 }
 
-export function cardImageUrl(imagePath: string | null): string | null {
+export function cardImageUrl(imagePath: string | null, platform?: 'desktop' | 'android'): string | null {
   if (!imagePath || !isValidMediaFilename(imagePath)) return null
-  return `${MEDIA_PROTOCOL}://${MEDIA_HOST}/${encodeURIComponent(imagePath)}`
+  const effectivePlatform: 'desktop' | 'android' =
+    platform ??
+    (typeof window !== 'undefined' &&
+    (window as { fateqviz?: { platform?: string } }).fateqviz?.platform === 'android'
+      ? 'android'
+      : 'desktop')
+  const encoded = encodeURIComponent(imagePath)
+  if (effectivePlatform === 'android') {
+    return `${ANDROID_MEDIA_PREFIX}${encoded}`
+  }
+  return `${MEDIA_PROTOCOL}://${MEDIA_HOST}/${encoded}`
 }

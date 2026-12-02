@@ -169,8 +169,23 @@ describe('Stage A1: initPlatform and Android bootstrap shim', () => {
     // Validation runs in TypeScript before calling the native plugin.
     await expect(api.db.getSet(0)).resolves.toEqual({ ok: false, error: 'id must be a positive integer' })
 
+    // Stage A5 wires api.media and api.tts to native Android bridges (validating in TS, never throwing).
+    await expect(api.media.pickCardImage(0)).resolves.toEqual({
+      ok: false,
+      error: 'cardId must be a positive integer'
+    })
+    const pickRes = await api.media.pickCardImage(1)
+    expect(pickRes).toEqual({ ok: false, error: expect.any(String) })
+
+    expect(api.tts).toBeDefined()
+    await expect(api.tts!.speak({ text: '   ', lang: 'en-US' })).resolves.toEqual({
+      ok: false,
+      error: 'text must not be empty'
+    })
+    const voicesRes = await api.tts!.getVoices()
+    expect(voicesRes).toEqual({ ok: false, error: expect.any(String) })
+
     await expect(api.backup.createBackup()).resolves.toEqual(expectedStubError)
-    await expect(api.media.pickCardImage(1)).resolves.toEqual(expectedStubError)
     await expect(api.copyText('hello')).resolves.toEqual(expectedStubError)
   })
 

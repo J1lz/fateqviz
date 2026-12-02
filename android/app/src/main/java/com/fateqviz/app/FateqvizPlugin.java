@@ -1,34 +1,49 @@
 package com.fateqviz.app;
 
+import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 import android.util.Log;
+import androidx.activity.result.ActivityResult;
+import androidx.activity.result.PickVisualMediaRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
+import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.util.AbstractMap;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import org.json.JSONArray;
 import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Capacitor plugin exposing Fateqviz local SQLite operations over a narrow allow-listed op bridge.
- * All database work executes sequentially on a dedicated single-threaded executor.
+ * Capacitor plugin exposing Fateqviz local SQLite, card media, and offline TTS operations.
+ * Database and media file operations execute sequentially on the DB executor; TTS runs on a
+ * dedicated separate executor so speaking never blocks SQLite queries.
  */
 @CapacitorPlugin(name = "Fateqviz")
 public class FateqvizPlugin extends Plugin {
 
     private static final String TAG = "FateqvizPlugin";
+    private static final int MAX_TTS_TEXT_LENGTH = 5000;
 
     private ExecutorService executor;
+    private ExecutorService ttsExecutor;
     private FateqvizDb db;
+    private FateqvizTts tts;
+    private final AtomicBoolean pickerInFlight = new AtomicBoolean(false);
 
     private static final class UnknownOperationException extends RuntimeException {
 
@@ -40,24 +55,51 @@ public class FateqvizPlugin extends Plugin {
     @Override
     public void load() {
         executor = Executors.newSingleThreadExecutor();
+        ttsExecutor = Executors.newSingleThreadExecutor();
     }
 
     @Override
     protected void handleOnDestroy() {
-        ExecutorService exec = executor;
-        if (exec == null) {
-            return;
-        }
-        try {
-            exec.execute(() -> {
-                if (db != null) {
-                    db.close();
-                    db = null;
+        pickerInFlight.set(false);
+
+        ExecutorService ttsExec = ttsExecutor;
+        if (ttsExec != null) {
+            try {
+                ttsExec.execute(() -> {
+                    if (tts != null) {
+                        tts.shutdown();
+                        tts = null;
+                    }
+                });
+            } catch (RejectedExecutionException ignored) {
+                if (tts != null) {
+                    tts.shutdown();
+                    tts = null;
                 }
-            });
-        } catch (RejectedExecutionException ignored) {
-            // Executor already shutting down.
+            }
+            shutdownExecutor(ttsExec);
+        } else if (tts != null) {
+            tts.shutdown();
+            tts = null;
         }
+
+        ExecutorService exec = executor;
+        if (exec != null) {
+            try {
+                exec.execute(() -> {
+                    if (db != null) {
+                        db.close();
+                        db = null;
+                    }
+                });
+            } catch (RejectedExecutionException ignored) {
+                // Executor already shutting down.
+            }
+            shutdownExecutor(exec);
+        }
+    }
+
+    private static void shutdownExecutor(ExecutorService exec) {
         exec.shutdown();
         try {
             if (!exec.awaitTermination(2, TimeUnit.SECONDS)) {
@@ -76,6 +118,13 @@ public class FateqvizPlugin extends Plugin {
         return db;
     }
 
+    private FateqvizTts ensureTts() {
+        if (tts == null) {
+            tts = new FateqvizTts(getContext().getApplicationContext());
+        }
+        return tts;
+    }
+
     @PluginMethod
     public void dbCall(PluginCall call) {
         String op = call.getString("op");
@@ -90,11 +139,12 @@ public class FateqvizPlugin extends Plugin {
             resolveError(call, "Database error");
             return;
         }
+        final Context appContext = getContext().getApplicationContext();
         try {
             exec.execute(() -> {
                 try {
                     FateqvizDb database = ensureDb();
-                    Object data = dispatch(database, op, args);
+                    Object data = dispatch(database, appContext, op, args);
                     JSObject res = new JSObject();
                     res.put("ok", true);
                     res.put("data", data == null ? JSONObject.NULL : data);
@@ -115,6 +165,291 @@ public class FateqvizPlugin extends Plugin {
         }
     }
 
+    @PluginMethod
+    public void mediaPickCardImage(PluginCall call) {
+        Long cardId = readPositiveId(call.getData(), "cardId");
+        if (cardId == null) {
+            resolveError(call, "cardId must be a positive integer");
+            return;
+        }
+        ExecutorService exec = executor;
+        if (exec == null || exec.isShutdown()) {
+            resolveError(call, "Media error");
+            return;
+        }
+        if (!pickerInFlight.compareAndSet(false, true)) {
+            resolveError(call, "Media error");
+            return;
+        }
+        try {
+            exec.execute(() -> {
+                try {
+                    ensureDb().getCard(cardId);
+                } catch (FateqvizDb.NotFoundException e) {
+                    pickerInFlight.set(false);
+                    String msg = e.getMessage();
+                    resolveError(call, msg != null && !msg.isEmpty() ? msg : "Card not found");
+                    return;
+                } catch (Exception e) {
+                    pickerInFlight.set(false);
+                    Log.e(TAG, "mediaPickCardImage precheck failed", e);
+                    resolveError(call, "Media error");
+                    return;
+                }
+
+                getBridge().executeOnMainThread(() -> {
+                    try {
+                        PickVisualMediaRequest request = new PickVisualMediaRequest.Builder()
+                            .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                            .build();
+                        Intent intent = new ActivityResultContracts.PickVisualMedia()
+                            .createIntent(getContext(), request);
+                        startActivityForResult(call, intent, "onPickCardImageResult");
+                    } catch (Exception e) {
+                        pickerInFlight.set(false);
+                        Log.e(TAG, "Failed to launch photo picker", e);
+                        resolveError(call, "Media error");
+                    }
+                });
+            });
+        } catch (RejectedExecutionException e) {
+            pickerInFlight.set(false);
+            Log.e(TAG, "mediaPickCardImage rejected", e);
+            resolveError(call, "Media error");
+        }
+    }
+
+    @ActivityCallback
+    private void onPickCardImageResult(PluginCall call, ActivityResult result) {
+        pickerInFlight.set(false);
+        if (call == null) {
+            return;
+        }
+
+        Uri pickedUri = null;
+        try {
+            if (result != null) {
+                pickedUri = new ActivityResultContracts.PickVisualMedia()
+                    .parseResult(result.getResultCode(), result.getData());
+            }
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to parse photo picker result", e);
+            resolveError(call, "Media error");
+            call.release(getBridge());
+            return;
+        }
+
+        if (pickedUri == null) {
+            JSObject data = new JSObject();
+            data.put("canceled", true);
+            resolveOk(call, data);
+            call.release(getBridge());
+            return;
+        }
+
+        Long cardId = readPositiveId(call.getData(), "cardId");
+        if (cardId == null) {
+            resolveError(call, "cardId must be a positive integer");
+            call.release(getBridge());
+            return;
+        }
+
+        ExecutorService exec = executor;
+        if (exec == null || exec.isShutdown()) {
+            resolveError(call, "Media error");
+            call.release(getBridge());
+            return;
+        }
+
+        final Uri finalUri = pickedUri;
+        final Context appContext = getContext().getApplicationContext();
+        try {
+            exec.execute(() -> {
+                try {
+                    FateqvizDb database = ensureDb();
+                    database.getCard(cardId);
+                    String copiedFilename = FateqvizMedia.copyUriToMediaDir(appContext, finalUri);
+                    FateqvizDb.SetCardImageResult updated;
+                    try {
+                        updated = database.setCardImage(cardId, copiedFilename);
+                    } catch (RuntimeException dbErr) {
+                        FateqvizMedia.deleteMediaFileIfExists(appContext, copiedFilename);
+                        throw dbErr;
+                    }
+                    if (
+                        updated.previousImagePath != null
+                            && !updated.previousImagePath.equals(copiedFilename)
+                    ) {
+                        FateqvizMedia.cleanupOrphanMedia(
+                            database,
+                            appContext,
+                            Collections.singletonList(updated.previousImagePath)
+                        );
+                    }
+                    JSObject data = new JSObject();
+                    data.put("canceled", false);
+                    data.put("card", updated.card);
+                    resolveOk(call, data);
+                } catch (FateqvizDb.NotFoundException e) {
+                    String msg = e.getMessage();
+                    resolveError(call, msg != null && !msg.isEmpty() ? msg : "Card not found");
+                } catch (FateqvizMedia.MediaValidationException e) {
+                    String msg = e.getMessage();
+                    resolveError(call, msg != null && !msg.isEmpty() ? msg : "Media error");
+                } catch (Exception e) {
+                    Log.e(TAG, "onPickCardImageResult failed", e);
+                    resolveError(call, "Media error");
+                } finally {
+                    call.release(getBridge());
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            Log.e(TAG, "onPickCardImageResult rejected", e);
+            resolveError(call, "Media error");
+            call.release(getBridge());
+        }
+    }
+
+    @PluginMethod
+    public void mediaRemoveCardImage(PluginCall call) {
+        Long cardId = readPositiveId(call.getData(), "cardId");
+        if (cardId == null) {
+            resolveError(call, "cardId must be a positive integer");
+            return;
+        }
+        ExecutorService exec = executor;
+        if (exec == null || exec.isShutdown()) {
+            resolveError(call, "Media error");
+            return;
+        }
+        final Context appContext = getContext().getApplicationContext();
+        try {
+            exec.execute(() -> {
+                try {
+                    FateqvizDb database = ensureDb();
+                    FateqvizDb.SetCardImageResult updated = database.setCardImage(cardId, null);
+                    if (updated.previousImagePath != null) {
+                        FateqvizMedia.cleanupOrphanMedia(
+                            database,
+                            appContext,
+                            Collections.singletonList(updated.previousImagePath)
+                        );
+                    }
+                    resolveOk(call, updated.card);
+                } catch (FateqvizDb.NotFoundException e) {
+                    String msg = e.getMessage();
+                    resolveError(call, msg != null && !msg.isEmpty() ? msg : "Card not found");
+                } catch (Exception e) {
+                    Log.e(TAG, "mediaRemoveCardImage failed", e);
+                    resolveError(call, "Media error");
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            Log.e(TAG, "mediaRemoveCardImage rejected", e);
+            resolveError(call, "Media error");
+        }
+    }
+
+    @PluginMethod
+    public void ttsGetVoices(PluginCall call) {
+        ExecutorService exec = ttsExecutor;
+        if (exec == null || exec.isShutdown()) {
+            resolveError(call, "TTS error");
+            return;
+        }
+        try {
+            exec.execute(() -> {
+                try {
+                    JSArray voices = ensureTts().getVoices();
+                    resolveOk(call, voices);
+                } catch (Exception e) {
+                    Log.e(TAG, "ttsGetVoices failed", e);
+                    resolveError(call, "TTS error");
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            Log.e(TAG, "ttsGetVoices rejected", e);
+            resolveError(call, "TTS error");
+        }
+    }
+
+    @PluginMethod
+    public void ttsSpeak(PluginCall call) {
+        String rawText = call.getString("text");
+        if (rawText == null || rawText.trim().isEmpty()) {
+            resolveError(call, "text must not be empty");
+            return;
+        }
+        String text = rawText.trim();
+        if (text.length() > MAX_TTS_TEXT_LENGTH) {
+            resolveError(call, "text is longer than " + MAX_TTS_TEXT_LENGTH + " characters");
+            return;
+        }
+        String lang = call.getString("lang");
+        if (!"en-US".equals(lang) && !"ru-RU".equals(lang)) {
+            resolveError(call, "lang must be en-US or ru-RU");
+            return;
+        }
+        String voiceUri = call.getString("voiceUri", null);
+
+        ExecutorService exec = ttsExecutor;
+        if (exec == null || exec.isShutdown()) {
+            resolveError(call, "TTS error");
+            return;
+        }
+        try {
+            exec.execute(() -> {
+                try {
+                    ensureTts().speak(text, lang, voiceUri, (ok, error) -> {
+                        if (ok) {
+                            resolveOk(call, true);
+                        } else {
+                            resolveError(call, error != null && !error.isEmpty() ? error : "TTS error");
+                        }
+                    });
+                } catch (Exception e) {
+                    Log.e(TAG, "ttsSpeak failed", e);
+                    resolveError(call, "TTS error");
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            Log.e(TAG, "ttsSpeak rejected", e);
+            resolveError(call, "TTS error");
+        }
+    }
+
+    @PluginMethod
+    public void ttsStop(PluginCall call) {
+        ExecutorService exec = ttsExecutor;
+        if (exec == null || exec.isShutdown()) {
+            resolveError(call, "TTS error");
+            return;
+        }
+        try {
+            exec.execute(() -> {
+                try {
+                    if (tts != null) {
+                        tts.stop();
+                    }
+                    resolveOk(call, true);
+                } catch (Exception e) {
+                    Log.e(TAG, "ttsStop failed", e);
+                    resolveError(call, "TTS error");
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            Log.e(TAG, "ttsStop rejected", e);
+            resolveError(call, "TTS error");
+        }
+    }
+
+    private static void resolveOk(PluginCall call, Object data) {
+        JSObject res = new JSObject();
+        res.put("ok", true);
+        res.put("data", data == null ? JSONObject.NULL : data);
+        call.resolve(res);
+    }
+
     private static void resolveError(PluginCall call, String message) {
         JSObject res = new JSObject();
         res.put("ok", false);
@@ -122,7 +457,23 @@ public class FateqvizPlugin extends Plugin {
         call.resolve(res);
     }
 
-    private static Object dispatch(FateqvizDb database, String op, JSONObject args) throws JSONException {
+    private static Long readPositiveId(JSONObject obj, String key) {
+        if (obj == null || !obj.has(key) || obj.isNull(key)) {
+            return null;
+        }
+        Object raw = obj.opt(key);
+        if (!(raw instanceof Number)) {
+            return null;
+        }
+        double d = ((Number) raw).doubleValue();
+        if (!Double.isFinite(d) || d <= 0 || Math.floor(d) != d || d > Long.MAX_VALUE) {
+            return null;
+        }
+        return (long) d;
+    }
+
+    private static Object dispatch(FateqvizDb database, Context appContext, String op, JSONObject args)
+        throws JSONException {
         switch (op) {
             case "createFolder":
                 return database.createFolder(args.getString("name"));
@@ -146,9 +497,15 @@ public class FateqvizPlugin extends Plugin {
                     args.getString("title"),
                     args.isNull("description") ? "" : args.getString("description")
                 );
-            case "deleteSet":
-                database.deleteSet(args.getLong("id"));
+            case "deleteSet": {
+                long setId = args.getLong("id");
+                List<String> imagePaths = database.listSetImagePaths(setId);
+                database.deleteSet(setId);
+                if (!imagePaths.isEmpty()) {
+                    FateqvizMedia.cleanupOrphanMedia(database, appContext, imagePaths);
+                }
                 return null;
+            }
             case "getSet":
                 return database.getSet(args.getLong("id"));
             case "listSets":
@@ -170,9 +527,15 @@ public class FateqvizPlugin extends Plugin {
                     args.getString("term"),
                     args.getString("definition")
                 );
-            case "deleteCard":
-                database.deleteCard(args.getLong("id"));
+            case "deleteCard": {
+                long cardId = args.getLong("id");
+                String prevImage = database.getCardImagePath(cardId);
+                database.deleteCard(cardId);
+                if (prevImage != null) {
+                    FateqvizMedia.cleanupOrphanMedia(database, appContext, Collections.singletonList(prevImage));
+                }
                 return null;
+            }
             case "listCards":
                 return database.listCards(args.getLong("setId"));
             case "reorderCards":

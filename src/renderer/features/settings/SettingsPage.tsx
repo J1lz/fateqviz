@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import type { AppSettings, SettingsPatch } from '../../../shared/settings'
+import type { TtsApi, TtsVoiceInfo } from '../../../shared/tts'
 import { useI18n } from '../../i18n'
 import type { Strings } from '../../strings'
 import { ErrorNote } from '../sets/Modal'
@@ -16,20 +17,29 @@ interface VoiceOption {
   lang: string
 }
 
+function getNativeTts(): TtsApi | null {
+  if (typeof window === 'undefined') return null
+  const api = (window as { fateqviz?: { tts?: TtsApi } }).fateqviz
+  return api?.tts ?? null
+}
+
+function dedupeVoiceOptions(raw: readonly Pick<TtsVoiceInfo, 'voiceURI' | 'name' | 'lang'>[]): VoiceOption[] {
+  const seen = new Set<string>()
+  const list: VoiceOption[] = []
+  for (const v of raw) {
+    if (!v.voiceURI || seen.has(v.voiceURI)) continue
+    seen.add(v.voiceURI)
+    list.push({ voiceURI: v.voiceURI, name: v.name || v.voiceURI, lang: v.lang || '' })
+  }
+  return list
+}
+
 function readSystemVoices(): VoiceOption[] {
   if (typeof window === 'undefined' || !('speechSynthesis' in window) || !window.speechSynthesis) {
     return []
   }
   try {
-    const raw = window.speechSynthesis.getVoices()
-    const seen = new Set<string>()
-    const list: VoiceOption[] = []
-    for (const v of raw) {
-      if (!v.voiceURI || seen.has(v.voiceURI)) continue
-      seen.add(v.voiceURI)
-      list.push({ voiceURI: v.voiceURI, name: v.name || v.voiceURI, lang: v.lang || '' })
-    }
-    return list
+    return dedupeVoiceOptions(window.speechSynthesis.getVoices())
   } catch {
     return []
   }
@@ -57,7 +67,7 @@ export function SettingsPage({
   onBack: () => void
 }) {
   const { lang, t } = useI18n()
-  const [voices, setVoices] = useState<VoiceOption[]>(() => readSystemVoices())
+  const [voices, setVoices] = useState<VoiceOption[]>(() => (getNativeTts() ? [] : readSystemVoices()))
   const tts = useTts(lang, settings.ttsVoiceUri)
   const voiceSelectId = useId()
   const themeLabelId = useId()
@@ -75,6 +85,22 @@ export function SettingsPage({
   backRef.current = handleBack
 
   useEffect(() => {
+    const nativeTts = getNativeTts()
+    if (nativeTts) {
+      let active = true
+      void nativeTts
+        .getVoices()
+        .then((res) => {
+          if (active && res.ok) {
+            setVoices(dedupeVoiceOptions(res.data))
+          }
+        })
+        .catch(() => {})
+      return () => {
+        active = false
+      }
+    }
+
     if (typeof window === 'undefined' || !('speechSynthesis' in window) || !window.speechSynthesis) {
       return
     }

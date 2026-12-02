@@ -36,5 +36,11 @@
         </provider>
     </application>
 
-    <!-- Offline-only app: no network permissions -->
+    <!-- Offline-only app: no network or storage permissions -->
+    <!-- Allow Android 11+ TextToSpeech to bind to installed offline system TTS engines -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
 </manifest>

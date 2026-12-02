@@ -1,4 +1,4 @@
-import { registerPlugin } from '@capacitor/core'
+import { getFateqvizNativePlugin } from './nativePlugin'
 import type {
   Card,
   CardHistoryRow,
@@ -67,10 +67,6 @@ export interface AndroidDbTransport {
   call<T = unknown>(op: AndroidDbOp, args?: Record<string, unknown>): Promise<Result<T>>
 }
 
-interface FateqvizNativePlugin {
-  dbCall<T = unknown>(options: { op: AndroidDbOp; args: Record<string, unknown> }): Promise<Result<T>>
-}
-
 interface RawMatchSession {
   sessionId: number
   previousBestMs: number | null
@@ -118,20 +114,11 @@ interface RawCardHistoryRow {
   last_log_at: number | null
 }
 
-let cachedNativePlugin: FateqvizNativePlugin | null = null
-
-function getNativePlugin(): FateqvizNativePlugin {
-  if (!cachedNativePlugin) {
-    cachedNativePlugin = registerPlugin<FateqvizNativePlugin>('Fateqviz')
-  }
-  return cachedNativePlugin
-}
-
 export function createCapacitorDbTransport(): AndroidDbTransport {
   return {
     async call<T = unknown>(op: AndroidDbOp, args: Record<string, unknown> = {}): Promise<Result<T>> {
       try {
-        return await getNativePlugin().dbCall<T>({ op, args })
+        return await getFateqvizNativePlugin().dbCall<T>({ op, args })
       } catch {
         return { ok: false, error: 'Database error' }
       }

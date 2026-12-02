@@ -499,7 +499,18 @@ public final class FateqvizDb {
         return ids;
     }
 
-    private JSObject getCard(long id) {
+    public static final class SetCardImageResult {
+
+        public final JSObject card;
+        public final String previousImagePath;
+
+        public SetCardImageResult(JSObject card, String previousImagePath) {
+            this.card = card;
+            this.previousImagePath = previousImagePath;
+        }
+    }
+
+    public JSObject getCard(long id) {
         try (
             Cursor c = db.rawQuery(
                 "SELECT id, set_id, position, term, definition, image_path, starred FROM cards WHERE id = ?",
@@ -510,6 +521,68 @@ public final class FateqvizDb {
                 throw new NotFoundException("Card not found");
             }
             return readCard(c);
+        }
+    }
+
+    public SetCardImageResult setCardImage(long cardId, String imagePath) {
+        db.beginTransaction();
+        try {
+            JSObject prev = getCard(cardId);
+            long setId = prev.getLong("set_id");
+            String previousImagePath = prev.isNull("image_path") ? null : prev.getString("image_path");
+            ContentValues cv = new ContentValues();
+            if (imagePath == null) {
+                cv.putNull("image_path");
+            } else {
+                cv.put("image_path", imagePath);
+            }
+            db.update("cards", cv, "id = ?", arg(cardId));
+            touchSet(setId);
+            JSObject updated = getCard(cardId);
+            db.setTransactionSuccessful();
+            return new SetCardImageResult(updated, previousImagePath);
+        } catch (JSONException e) {
+            throw new IllegalStateException("Failed to read card fields", e);
+        } finally {
+            db.endTransaction();
+        }
+    }
+
+    public String getCardImagePath(long cardId) {
+        try (Cursor c = db.rawQuery("SELECT image_path FROM cards WHERE id = ?", arg(cardId))) {
+            if (!c.moveToFirst() || c.isNull(0)) {
+                return null;
+            }
+            return c.getString(0);
+        }
+    }
+
+    public List<String> listSetImagePaths(long setId) {
+        List<String> paths = new ArrayList<>();
+        try (
+            Cursor c = db.rawQuery(
+                "SELECT DISTINCT image_path FROM cards WHERE set_id = ? AND image_path IS NOT NULL",
+                arg(setId)
+            )
+        ) {
+            while (c.moveToNext()) {
+                if (!c.isNull(0)) {
+                    paths.add(c.getString(0));
+                }
+            }
+        }
+        return paths;
+    }
+
+    public long countCardsByImagePath(String imagePath) {
+        if (imagePath == null || imagePath.isEmpty()) {
+            return 0L;
+        }
+        try (Cursor c = db.rawQuery("SELECT COUNT(*) FROM cards WHERE image_path = ?", new String[] { imagePath })) {
+            if (!c.moveToFirst()) {
+                return 0L;
+            }
+            return c.getLong(0);
         }
     }
 
