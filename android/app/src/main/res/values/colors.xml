@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fateqviz_bg">#D8C29A</color>
+    <color name="fateqviz_paper">#F5EAD0</color>
+    <color name="fateqviz_ink">#2B1F17</color>
+    <color name="fateqviz_accent">#1E6B73</color>
+    <color name="colorPrimary">#1E6B73</color>
+    <color name="colorPrimaryDark">#2B1F17</color>
+    <color name="colorAccent">#1E6B73</color>
+</resources>

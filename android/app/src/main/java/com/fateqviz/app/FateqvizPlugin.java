@@ -869,6 +869,36 @@ public class FateqvizPlugin extends Plugin {
         });
     }
 
+    @PluginMethod
+    public void setSystemTheme(PluginCall call) {
+        Object rawTheme = call.getData().opt("theme");
+        if (!(rawTheme instanceof String)) {
+            resolveError(call, "Invalid theme");
+            return;
+        }
+        String theme = (String) rawTheme;
+        if (!MainActivity.THEME_LIGHT.equals(theme) && !MainActivity.THEME_DARK.equals(theme)) {
+            resolveError(call, "Invalid theme");
+            return;
+        }
+        final boolean isDark = MainActivity.THEME_DARK.equals(theme);
+        getContext()
+            .getSharedPreferences(MainActivity.UI_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(MainActivity.UI_PREF_THEME, theme)
+            .apply();
+
+        getBridge().executeOnMainThread(() -> {
+            try {
+                MainActivity.applySystemTheme(getActivity(), getBridge().getWebView(), isDark);
+                resolveOk(call, true);
+            } catch (Exception e) {
+                Log.e(TAG, "setSystemTheme failed", e);
+                resolveError(call, "Theme error");
+            }
+        });
+    }
+
     private static Uri extractSafUri(ActivityResult result) {
         if (result == null || result.getResultCode() != Activity.RESULT_OK) {
             return null;

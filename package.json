@@ -20,7 +20,8 @@
     "dist": "electron-vite build && electron-builder --win nsis",
     "smoke:packaged": "node scripts/smoke-packaged.mjs",
     "android:build": "vite build --config vite.android.config.ts",
-    "android:sync": "npm run android:build && cap sync android"
+    "android:sync": "npm run android:build && cap sync android",
+    "android:icons": "node scripts/make-android-icons.mjs"
   },
   "devDependencies": {
     "@capacitor/android": "9.0.0",

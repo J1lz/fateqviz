@@ -1,3 +1,60 @@
+# Этап A7: Иконка приложения, сплэш-экран и системные бары на Android
+
+## Что сделано
+- **Детерминированный генератор Android-иконок и логотипа сплэш-экрана (`scripts/make-android-icons.mjs`, `package.json`)**:
+  - Добавлен скрипт `"android:icons": "node scripts/make-android-icons.mjs"` в `package.json` без новых зависимостей (`package-lock.json`, `docs/LICENSES.md`, `THIRD-PARTY-NOTICES.md` не изменялись).
+  - Реализован `scripts/make-android-icons.mjs` по шаблону `scripts/make-icon.mjs`: проверяет наличие ровно одного мастер-файла `assets/icon-source.{png,jpg}`, запускает headless Electron с `offscreen: true` и временной папкой `FATEQVIZ_ICON_USER_DATA` (удаляется в `finally`, `%APPDATA%` не затрагивается).
+  - Вычисляется точный цвет фона по углам `assets/icon-source.png` (`#D3B990`) и записывается в `android/app/src/main/res/values/ic_launcher_background.xml`.
+  - Сгенерировано 16 валидированных PNG (проверены PNG-сигнатура и точные размеры IHDR): `mipmap-{mdpi:48, hdpi:72, xhdpi:96, xxhdpi:144, xxxhdpi:192}/ic_launcher.png`, круглые `ic_launcher_round.png`, адаптивные `mipmap-{mdpi:108, hdpi:162, xhdpi:216, xxhdpi:324, xxxhdpi:432}/ic_launcher_foreground.png` (масштаб 72% внутри безопасной зоны 66dp с мягким радиальным растушевыванием внешнего поля поверх `#D3B990` для полного отсутствия стыка под любыми масками и параллаксом), а также `drawable-xxxhdpi/ic_splash_logo.png` (`576x576`, прозрачный фон и центрированный круглый медальон `310px` ~54% с тонкой чернильной обводкой `#2B1F17` внутри безопасной круглой маски Android 12+).
+  - Обновлены `mipmap-anydpi-v26/ic_launcher.xml` и `ic_launcher_round.xml`, удалены все 11 устаревших `drawable*/splash.png` (вместе с опустевшими каталогами `drawable-land-*` / `drawable-port-*`) и 2 неиспользуемых дефолтных вектора (`drawable/ic_launcher_background.xml`, `drawable-v24/ic_launcher_foreground.xml`).
+  - Сгенерированные `mipmap-xxxhdpi/ic_launcher.png`, `mipmap-xxxhdpi/ic_launcher_round.png`, `mipmap-xxxhdpi/ic_launcher_foreground.png` и `drawable-xxxhdpi/ic_splash_logo.png` проверены визуально через `read_file`.
+- **Ресурсы светлой/темной палитры и сплэш-экрана (`android/app/src/main/res/values/colors.xml`, `values-night/colors.xml`, `drawable/splash.xml`, `values/styles.xml`)**:
+  - Созданы `values/colors.xml` (`fateqviz_bg` `#D8C29A`, `fateqviz_paper` `#F5EAD0`, `fateqviz_ink` `#2B1F17`, `fateqviz_accent` `#1E6B73`) и `values-night/colors.xml` (`fateqviz_bg` `#17120E`, `fateqviz_paper` `#241C16`, `fateqviz_ink` `#F2E6CE`, `fateqviz_accent` `#53B8C2`), полностью совпадающие с `src/renderer/styles/tokens.css`.
+  - Создан `drawable/splash.xml` (`<layer-list>` с `@color/fateqviz_bg` и центрированным `<bitmap android:src="@drawable/ic_splash_logo" />`) для Android 8-11 (API 26-30).
+  - В `values/styles.xml` настроены `AppTheme.NoActionBar` (`@color/fateqviz_bg`, прозрачные системные бары) и `AppTheme.NoActionBarLaunch` (`parent="Theme.SplashScreen"`, `windowSplashScreenBackground`, `windowSplashScreenAnimatedIcon`, `postSplashScreenTheme`, `android:windowBackground`).
+- **Нативная синхронизация системных баров и устранение белой вспышки WebView (`MainActivity.java`, `FateqvizPlugin.java`)**:
+  - В `MainActivity.java` добавлен `SplashScreen.installSplashScreen(this)` до `super.onCreate(savedInstanceState)` (при сохранении `registerPlugin(FateqvizPlugin.class)` и Stage A5 `BridgeWebViewClient` для `/__fateqviz_media__/`), определение начальной темы из `SharedPreferences("fateqviz_ui")` с откатом на `Configuration.UI_MODE_NIGHT_MASK`, вызов `EdgeToEdge.enable(this, statusBarStyle, navBarStyle)` и общий метод `applySystemTheme(Activity, WebView, boolean isDark)`, задающий фон `decorView` и `WebView` (`0xFFD8C29A` / `0xFF17120E`) и контраст иконок статус-бара и панели навигации через `WindowCompat.getInsetsController` (`setAppearanceLightStatusBars(!isDark)`, `setAppearanceLightNavigationBars(!isDark)`).
+  - В `FateqvizPlugin.java` добавлен `@PluginMethod setSystemTheme(PluginCall call)` со строгой проверкой `"light"` / `"dark"`, сохранением в `SharedPreferences("fateqviz_ui")` и вызовом `MainActivity.applySystemTheme` на главном потоке.
+- **TypeScript-мост и ранняя синхронизация темы (`src/android/nativePlugin.ts`, `src/renderer/platform.ts`, `src/renderer/App.tsx`)**:
+  - В `FateqvizNativePlugin` добавлен метод `setSystemTheme({ theme: 'light' | 'dark' })`.
+  - В `src/renderer/platform.ts` экспортированы `getInitialTheme()` (на десктопе всегда `'light'`; на Android читает кеш `localStorage` `'fateqviz:theme'` с откатом на `matchMedia('(prefers-color-scheme: dark)')`) и `syncSystemTheme(theme, transport?)` (на десктопе no-op; на Android валидирует тему, кеширует в `localStorage` и вызывает нативный `setSystemTheme` с подавлением ошибок). В `initPlatform()` на Android `document.documentElement.dataset.theme` устанавливается до монтирования React.
+  - В `src/renderer/App.tsx` начальная тема берется из `getInitialTheme()`, а `useEffect`, защищенный флагом `settingsLoaded`, синхронизирует тему с нативным слоем после загрузки из SQLite, при переключении в `SettingsPage` и после восстановления из `BackupDialog`.
+- **Автотесты (`tests/androidIconsSplash.test.ts`)**:
+  - Добавлен набор `tests/androidIconsSplash.test.ts` (`11` тестов): проверка всех 16 PNG (сигнатура, IHDR-размеры, ненулевой размер), отсутствие устаревших `splash.png` и неиспользуемых векторов, соответствие `colors.xml` / `values-night/colors.xml` / `ic_launcher_background.xml` / `styles.xml` / `splash.xml` / `mipmap-anydpi-v26/*` токенам `tokens.css`, юнит-тесты `getInitialTheme()`, `initPlatform()` и `syncSystemTheme()` для desktop и Android, статические контракты `MainActivity.java`, `FateqvizPlugin.java`, `package.json`, `AndroidManifest.xml`, а также аудит отсутствия длинных тире и запрещенных брендов.
+- **Границы объема**: `package-lock.json`, `docs/LICENSES.md`, `THIRD-PARTY-NOTICES.md`, `src/renderer/index.html`, `src/preload/index.ts` и `android/app/src/main/AndroidManifest.xml` не изменялись. Новые зависимости не добавлялись.
+
+## Результаты тестов и проверок (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 36 passed (36)`, `Tests 444 passed (444)`, `32.43s` (`smoke.test.ts` `32254ms`).
+- `npm run android:icons` (вне песочницы): код `0`, `source assets/icon-source.png (1254x1254), sampled bg #D3B990, wrote 16 PNGs, removed 13 legacy files`; визуально проверены `mipmap-xxxhdpi/ic_launcher.png`, `mipmap-xxxhdpi/ic_launcher_round.png`, `mipmap-xxxhdpi/ic_launcher_foreground.png` и `drawable-xxxhdpi/ic_splash_logo.png`.
+- `npm run typecheck`: чисто (`0` ошибок).
+- Целевой прогон `npx vitest run tests/androidIconsSplash.test.ts tests/platform.test.tsx tests/androidScaffold.test.ts tests/style.test.ts tests/safety.test.ts`: `Test Files 5 passed (5)`, `Tests 105 passed (105)`, `425ms`.
+- `npm run android:sync` (вне песочницы): чисто (`0` ошибок, `Sync finished in 0.058s`, обнаружен `@capacitor/app@9.0.2`).
+- JVM JUnit-тесты в `android/` (`JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'`, `ANDROID_HOME='%LOCALAPPDATA%\Android\Sdk'`, `.\gradlew.bat testDebugUnitTest --no-daemon`, вне песочницы): `BUILD SUCCESSFUL in 9s` (`55 actionable tasks: 12 executed, 43 up-to-date`), `TEST-com.fateqviz.app.FateqvizZipTest.xml`: `tests="6" skipped="0" failures="0" errors="0"` (`0.175s`).
+- Сборка debug APK в `android/` (`.\gradlew.bat assembleDebug --no-daemon`, вне песочницы): `BUILD SUCCESSFUL in 8s` (`90 actionable tasks: 5 executed, 85 up-to-date`), код `0`. Файл `android/app/build/outputs/apk/debug/app-debug.apk`: `5,470,276` байт, `SHA-256 = B723AEBD726DF4EF467BA1D0860E66F81113C463AB7289974BE44F6877C04FED`.
+- Точный вывод `aapt2.exe dump permissions android\app\build\outputs\apk\debug\app-debug.apk`:
+  - `package: com.fateqviz.app`
+  - `permission: com.fateqviz.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
+  - `uses-permission: name='com.fateqviz.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'`
+  - Разрешения `android.permission.INTERNET`, `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE` и `READ_MEDIA_IMAGES` полностью отсутствуют.
+- Проверка состава APK (`ZipFile` и `aapt2 dump badging`): упакованы все 15 `mipmap-*/ic_launcher*.png`, `mipmap-anydpi-v26/ic_launcher*.xml`, `res/drawable/splash.xml` и `res/drawable-xxxhdpi-v4/ic_splash_logo.png`; `LEGACY_SPLASH_PNG_COUNT=0`.
+- Полный Windows `npm test` три раза подряд после финальных правок (вне песочницы):
+  1. `Test Files 37 passed (37)`, `Tests 455 passed (455)`, `32.16s` (`smoke.test.ts` `31984ms`).
+  2. `Test Files 37 passed (37)`, `Tests 455 passed (455)`, `32.29s` (`smoke.test.ts` `32101ms`).
+  3. `Test Files 37 passed (37)`, `Tests 455 passed (455)`, `32.28s` (`smoke.test.ts` `32104ms`).
+- Аудит чистоты: `0` длинных тире (`\u2014`) во всех новых и измененных файлах, `0` запрещенных брендов, `0` сырых hex в CSS рендерера (`tests/style.test.ts`), `0` сетевых вызовов в `src/`, `0` оставшихся процессов `electron`/`node`/`java` этого проекта, `git status -s` и `git diff --stat` строго в рамках этапа A7; коммиты и git-бандлы не создавались.
+
+## Выполнено и только прочитано
+- Выполнено: снимок `%APPDATA%\Fateqviz` до и после, базовый `npm test`, создание `scripts/make-android-icons.mjs`, `android/app/src/main/res/values/colors.xml`, `android/app/src/main/res/values-night/colors.xml`, `android/app/src/main/res/drawable/splash.xml`, `android/app/src/main/res/drawable-xxxhdpi/ic_splash_logo.png`, `tests/androidIconsSplash.test.ts`, правки `package.json`, `android/app/src/main/res/values/styles.xml`, `android/app/src/main/res/values/ic_launcher_background.xml`, `android/app/src/main/res/mipmap-anydpi-v26/ic_launcher*.xml`, `android/app/src/main/res/mipmap-*/ic_launcher*.png`, `android/app/src/main/java/com/fateqviz/app/MainActivity.java`, `android/app/src/main/java/com/fateqviz/app/FateqvizPlugin.java`, `src/android/nativePlugin.ts`, `src/renderer/platform.ts`, `src/renderer/App.tsx`, `docs/CHECKLIST.md`, `STEP_REPORT.md`, удаление 13 устаревших ресурсов Capacitor, визуальная проверка 4 сгенерированных PNG, `npm run android:icons`, `npm run typecheck`, целевой `vitest`, `npm run android:sync`, `.\gradlew.bat testDebugUnitTest --no-daemon`, `.\gradlew.bat assembleDebug --no-daemon`, `aapt2 dump permissions` / `badging`, проверка записей APK, `npm test` x3 подряд, проверка процессов и `git status -s` / `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/ANDROID-PLAN.md`, `scripts/make-icon.mjs`, `assets/icon-source.png`, `src/renderer/styles/tokens.css`, `src/renderer/main.tsx`, `src/shared/settings.ts`, `android/app/build.gradle`, `android/app/src/main/AndroidManifest.xml`, `android/app/src/main/res/layout/activity_main.xml`, `capacitor.config.ts`, `tests/platform.test.tsx`, `tests/androidScaffold.test.ts`, `tests/safety.test.ts`, `tests/style.test.ts`.
+- Не проверялось: ручная проверка `android/app/build/outputs/apk/debug/app-debug.apk` на реальном Android-устройстве или эмуляторе (форма и маска иконки Fateqviz на рабочем столе, сплэш-экран в светлой и темной теме без белой вспышки при холодном старте, контраст значков статус-бара и панели навигации при переключении темы и восстановлении из бэкапа; проверяется пользователем вручную).
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `COUNT=79`, `LIST_HASH=e1e1878e7a1de6159c36e351e728db604f2e84ed9fa253f2c9bb473f4ccacda5`, `DB_SHA256=aac6fa597119034eb2e21f96399f114433699dda05d2dbf4a6296e9a3c0c83fa`.
+- `%APPDATA%\Fateqviz` после: `COUNT=79`, `LIST_HASH=e1e1878e7a1de6159c36e351e728db604f2e84ed9fa253f2c9bb473f4ccacda5`, `DB_SHA256=aac6fa597119034eb2e21f96399f114433699dda05d2dbf4a6296e9a3c0c83fa`.
+- Полностью идентичны.
+
+---
+
 # Этап A6: Импорт, Экспорт, ИИ-импорт, .zip-бэкап и буфер обмена на Android
 
 ## Что сделано

@@ -15,7 +15,13 @@ import { MatchPage } from './features/study/MatchPage'
 import { ReviewPage } from './features/study/ReviewPage'
 import { TestPage } from './features/study/TestPage'
 import { I18nProvider } from './i18n'
-import { dispatchBack, minimizeAndroidApp, registerAndroidBackButton } from './platform'
+import {
+  dispatchBack,
+  getInitialTheme,
+  minimizeAndroidApp,
+  registerAndroidBackButton,
+  syncSystemTheme
+} from './platform'
 import { langOf, STRINGS } from './strings'
 
 export type View =
@@ -57,7 +63,10 @@ export function App() {
   const fallbackLang = getFallbackLang()
   const [view, setView] = useState<View>({ kind: 'home' })
   const [filter, setFilter] = useState<Filter>(ALL)
-  const [settings, setSettings] = useState<AppSettings>(() => defaultSettings(fallbackLang))
+  const [settings, setSettings] = useState<AppSettings>(() => ({
+    ...defaultSettings(fallbackLang),
+    theme: getInitialTheme()
+  }))
   const [settingsLoaded, setSettingsLoaded] = useState(false)
   const [settingsError, setSettingsError] = useState<string | null>(null)
   const settingsQueue = useRef<Promise<unknown>>(Promise.resolve())
@@ -80,6 +89,11 @@ export function App() {
     document.documentElement.dataset.theme = settings.theme
     document.documentElement.dataset.reducedMotion = settings.reducedMotion ? 'true' : 'false'
   }, [settings.theme, settings.reducedMotion])
+
+  useEffect(() => {
+    if (!settingsLoaded) return
+    void syncSystemTheme(settings.theme)
+  }, [settingsLoaded, settings.theme])
 
   const reloadSettings = useCallback(async () => {
     const res = await callApi(window.fateqviz.db.getSettings())

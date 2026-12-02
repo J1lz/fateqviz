@@ -32,6 +32,7 @@ export interface FateqvizNativePlugin {
   backupRestoreBackup(options: { token: string }): Promise<Result<BackupRestoreSummary>>
   backupCancelRestore(options: { token: string }): Promise<Result<null>>
   copyText(options: { text: string }): Promise<Result<true>>
+  setSystemTheme(options: { theme: 'light' | 'dark' }): Promise<Result<true>>
 }
 
 let cachedNativePlugin: FateqvizNativePlugin | null = null
