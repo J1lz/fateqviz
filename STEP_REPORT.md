@@ -1,3 +1,54 @@
+# Этап A3: Мобильный UI для Главной, Папок, Редактора, CardRow и Модалок
+
+## Что сделано
+- **Экранная клавиатура Android (`android/app/src/main/AndroidManifest.xml`)**:
+  - Для `.MainActivity` добавлен атрибут `android:windowSoftInputMode="adjustResize"`. Разрешение `android.permission.INTERNET` по-прежнему полностью отсутствует.
+- **Глобальная оболочка и safe-area отступы (`src/renderer/components/TitleBar.css`, `src/renderer/styles/global.css`)**:
+  - В `.titlebar--android` добавлены горизонтальные отступы `env(safe-area-inset-left, 0px)` и `env(safe-area-inset-right, 0px)`; десктопный `.titlebar` не изменялся.
+  - В `global.css` для `@media (max-width: 768px)`, `@media (max-width: 480px)` и `:root[data-platform='android']` уменьшены отступы `.content` с учетом `env(safe-area-inset-bottom/left/right, 0px)` и добавлен `scroll-padding-bottom`, чтобы поля в фокусе не перекрывались клавиатурой и панелью жестов.
+  - Для `@media (max-width: 768px), (max-height: 500px)` включена прокрутка `.content:has(> .stage)` (`overflow: auto; overflow-x: hidden;`, с `inset: 0` для `::before` фонового зерна) и снято жесткое ограничение высоты `.stage` (`height: auto; min-height: 100%;`), чтобы узкий портрет (`360x800`) и низкий альбом (`800x360`) не зажимали `.stage__scroll`.
+- **Мобильная главная, папки, сетка и кнопка действий колоды (`src/renderer/features/sets/DeckCard.tsx`, `src/renderer/features/sets/HomePage.tsx`, `src/renderer/features/sets/sets.css`)**:
+  - В `DeckCard.tsx` добавлены опциональные пропы `showActionsButton?: boolean` (по умолчанию `isAndroidPlatform()`) и `onActionsClick`. При `showActionsButton = true` карточка оборачивается в `.deck-slot` с соседней (не вложенной в `<button data-testid="deck">`) кнопкой `.deck__actions-btn` (`data-testid="deck-actions-btn"`, `aria-label="${t.setActionsMenu}: ${set.title}"`, 3-точечная SVG-иконка, плоский `--color-paper`, рамка и жесткая тень из токенов, тач-цель `44x44px` в правом верхнем углу без перекрытия заголовка). На десктопе (`showActionsButton = false`) рендерится исходная кнопка `<button data-testid="deck">` без лишней обертки и без лишнего Tab-шага.
+  - В `HomePage.tsx` подключен `onActionsClick` к открытию существующего контекстного меню с привязкой к координатам кнопки-триггера, `minTop` рассчитывается динамически от нижней границы `[data-testid="titlebar"]` (запасное значение `44`), а закрытие по клику/тапу снаружи слушает `pointerdown` (помимо `mousedown`, `Escape` и системной кнопки Back Android).
+  - В `sets.css` для `<= 768px` и `<= 480px`: убраны боковые отступы `70px` у `.stage__heading`, скрыты угловые орнаменты `.orn` (также при `max-height: 500px`), `.filter-bar` переведена в однострочную горизонтально прокручиваемую полосу (`flex-wrap: nowrap; overflow-x: auto;`, `flex: none` у `.pill`), сетка `.grid` адаптирована под `repeat(auto-fill, minmax(156px, 1fr))` (`<= 768px`) и 2 колонки `repeat(2, minmax(0, 1fr))` (`<= 480px`) с подогнанными треками `.deck__inner`, шрифтом и пилюлей.
+- **Мобильный SetEditor, CardRow и Модалки (`src/renderer/features/sets/sets.css`)**:
+  - Для `:root[data-platform='android']` и `@media (max-width: 768px), (max-height: 500px)` заданы тач-цели `min-height: 44px` для `.btn`, `.pill`, `.context-menu__item`, полей ввода и `<select>`, а также `44x44px` для `.icon-btn` (десктоп `800x560` и `1000x700` не затронут).
+  - В `SetEditor` при `<= 768px` / `<= 480px`: `.banner--editor` на всю ширину с компактным шрифтом, `.page__actions` аккуратно переносятся; в `CardRow` поля `.crow__fields` складываются в 1 столбец (`grid-template-columns: 1fr`), а `.crow__n`, `.crow__media` и `.crow__actions` выровнены без обрезания; в `.addform__row` при `<= 480px` поля и кнопка складываются вертикально (`flex-direction: column`).
+  - В модалках (`.overlay`, `.dialog`, `.dialog__actions`): добавлены `env(safe-area-inset-*)` отступы, ограничение `grid-template-rows: minmax(0, 1fr)` для внутренней прокрутки `.dialog` при сжатии вьюпорта клавиатурой, компактные отступы на узких и низких экранах и `flex-wrap: wrap` на `.dialog__actions`.
+- **Автотесты (`tests/mobileSetsUi.test.tsx`, `src/main/smoke.ts`, `tests/smoke.test.ts`)**:
+  - Создан `tests/mobileSetsUi.test.tsx` (`7` тестов): SSR-проверка `DeckCard` для `showActionsButton={false}`, `showActionsButton={true}` (EN/RU `aria-label`, соседняя кнопка не внутри `deck`, 3-точечный SVG) и дефолта по платформе; статические контракты `AndroidManifest.xml`, `TitleBar.css`, `global.css`, `sets.css`; проверка отсутствия длинных тире и запрещенных брендов.
+  - В `src/main/smoke.ts` и `tests/smoke.test.ts` добавлены реальные Chromium-проверки мобильных вьюпортов через CDP `Emulation.setDeviceMetricsOverride` (`360x800` портрет и `800x360` альбом, с гарантированным восстановлением через `Emulation.clearDeviceMetricsOverride` в `finally`): нулевой горизонтальный скролл, тач-цели `>= 44px` на `.btn` / `.pill` / `.icon-btn`, 2-колоночная сетка колод на `360x800`, 1-колоночное расположение полей `CardRow` и формы добавления на `360x800`, плоский фон `--color-paper` на подписях колод и полях карточек, а также вписывание `NewSetDialog` и `ConfirmDialog` во вьюпорт.
+- **Границы объема**: `package.json`, `package-lock.json`, `docs/LICENSES.md`, `THIRD-PARTY-NOTICES.md`, `src/renderer/index.html`, режимы учебы, `StatsPage` и `SettingsPage` не изменялись. Новые зависимости не добавлялись.
+
+## Результаты тестов и проверок (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 32 passed (32)`, `Tests 399 passed (399)`, `30.14s` (`smoke.test.ts` `29965ms`).
+- `npm run typecheck`: чисто (`0` ошибок).
+- Целевой прогон `npx vitest run tests/mobileSetsUi.test.tsx tests/platform.test.tsx tests/style.test.ts tests/safety.test.ts tests/androidScaffold.test.ts`: `Test Files 5 passed (5)`, `Tests 101 passed (101)`, `585ms`.
+- `npm run android:sync` (вне песочницы): чисто (`0` ошибок, `Sync finished in 0.058s`, обнаружен `@capacitor/app@9.0.2`).
+- Сборка debug APK в `android/` (`JAVA_HOME='C:\Program Files\Android\Android Studio\jbr'`, `ANDROID_HOME='%LOCALAPPDATA%\Android\Sdk'`, `.\gradlew.bat assembleDebug --no-daemon`, вне песочницы): `BUILD SUCCESSFUL in 10s` (`90 actionable tasks: 7 executed, 83 up-to-date`), код `0`. Файл `android/app/build/outputs/apk/debug/app-debug.apk`: `5,138,127` байт, `SHA-256 = 67AE62910CD8BE6121116D68CC951A49C7016E998B4E21574D73E6F76D5AD43D`.
+- Точный вывод `C:\Users\User\AppData\Local\Android\Sdk\build-tools\36.0.0\aapt2.exe dump permissions android\app\build\outputs\apk\debug\app-debug.apk`:
+  - `package: com.fateqviz.app`
+  - `permission: com.fateqviz.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`
+  - `uses-permission: name='com.fateqviz.app.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION'`
+  - Разрешение `android.permission.INTERNET` полностью отсутствует.
+- Полный Windows `npm test` три раза подряд после финальных правок (вне песочницы, включая новые CDP-проверки `360x800` и `800x360` в `smoke.test.ts`):
+  1. `Test Files 33 passed (33)`, `Tests 406 passed (406)`, `31.09s` (`smoke.test.ts` `30925ms`).
+  2. `Test Files 33 passed (33)`, `Tests 406 passed (406)`, `30.99s` (`smoke.test.ts` `30824ms`).
+  3. `Test Files 33 passed (33)`, `Tests 406 passed (406)`, `30.88s` (`smoke.test.ts` `30699ms`).
+- Аудит чистоты: `0` длинных тире (`\u2014`) во всех новых и измененных файлах, `0` сырых hex в CSS (`tests/style.test.ts`), `0` запрещенных брендов, `0` оставшихся процессов `electron`/`node`/`java` этого проекта, `git status -s` и `git diff --stat` строго в рамках этапа A3; коммиты и git-бандлы не создавались.
+
+## Выполнено и только прочитано
+- Выполнено: снимок `%APPDATA%\Fateqviz` до и после, базовый `npm test`, правки `android/app/src/main/AndroidManifest.xml`, `src/renderer/components/TitleBar.css`, `src/renderer/styles/global.css`, `src/renderer/features/sets/sets.css`, `src/renderer/features/sets/DeckCard.tsx`, `src/renderer/features/sets/HomePage.tsx`, `src/main/smoke.ts`, `tests/smoke.test.ts`, `docs/CHECKLIST.md`, `STEP_REPORT.md`, создание `tests/mobileSetsUi.test.tsx`, `npm run typecheck`, целевой `vitest`, `npm run android:sync`, `.\gradlew.bat assembleDebug --no-daemon`, `aapt2 dump permissions`, `npm test` x3 подряд, аудит процессов, `git status -s` и `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `docs/ANDROID-PLAN.md`, `src/renderer/styles/tokens.css`, `src/renderer/styles/motion.css`, `src/renderer/main.tsx`, `src/renderer/platform.ts`, `src/renderer/features/sets/SetEditor.tsx`, `src/renderer/features/sets/CardRow.tsx`, `src/renderer/features/sets/Modal.tsx`, `src/renderer/features/sets/ConfirmDialog.tsx`, `src/renderer/features/sets/NewSetDialog.tsx`, `src/renderer/features/sets/FolderDialog.tsx`, `src/renderer/features/sets/imageControl.tsx`, `src/renderer/locales/en.json`, `src/renderer/locales/ru.json`, `tests/style.test.ts`, `tests/platform.test.tsx`, `tests/safety.test.ts`.
+- Не проверялось: ручная визуальная проверка `android/app/build/outputs/apk/debug/app-debug.apk` на реальном Android-телефоне или эмуляторе в портретной и альбомной ориентации, а также поведение полей ввода и диалогов при появлении системной экранной клавиатуры с `adjustResize` (проверяется пользователем вручную).
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `COUNT=79`, `LIST_HASH=E1E1878E7A1DE6159C36E351E728DB604F2E84ED9FA253F2C9BB473F4CCACDA5`, `DB_HASH=AAC6FA597119034EB2E21F96399F114433699DDA05D2DBF4A6296E9A3C0C83FA`.
+- `%APPDATA%\Fateqviz` после: `COUNT=79`, `LIST_HASH=E1E1878E7A1DE6159C36E351E728DB604F2E84ED9FA253F2C9BB473F4CCACDA5`, `DB_HASH=AAC6FA597119034EB2E21F96399F114433699DDA05D2DBF4A6296E9A3C0C83FA`.
+- Полностью идентичны.
+
+---
+
 # Этап A2: Локальная SQLite на Android (27 методов DbApi)
 
 ## Что сделано

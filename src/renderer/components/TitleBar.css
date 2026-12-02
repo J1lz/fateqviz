@@ -8,7 +8,7 @@
   -webkit-app-region: auto;
   height: auto;
   min-height: calc(40px + env(safe-area-inset-top, 0px));
-  padding-top: env(safe-area-inset-top, 0px);
+  padding: env(safe-area-inset-top, 0px) calc(12px + env(safe-area-inset-right, 0px)) 0 calc(12px + env(safe-area-inset-left, 0px));
 }
 .titlebar__title {
   display: flex; align-items: center; gap: 8px;

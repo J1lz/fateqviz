@@ -47,6 +47,7 @@ export function HomePage({
     set: SetWithCount
     x: number
     y: number
+    alignRight?: boolean
     trigger: HTMLButtonElement | null
   } | null>(null)
   const [deletingSet, setDeletingSet] = useState<SetWithCount | null>(null)
@@ -104,15 +105,30 @@ export function HomePage({
     setContextMenu({ set, x, y, trigger })
   }
 
+  const openActionsMenu = (set: SetWithCount, e: ReactMouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation()
+    const trigger = e.currentTarget
+    const rect = trigger.getBoundingClientRect()
+    setContextMenu({
+      set,
+      x: Math.round(rect.right),
+      y: Math.round(rect.bottom + 4),
+      alignRight: true,
+      trigger
+    })
+  }
+
   useLayoutEffect(() => {
     if (!contextMenu || !menuRef.current) return
     const el = menuRef.current
     const rect = el.getBoundingClientRect()
     const pad = 8
-    const minTop = 44
+    const titlebarRect = document.querySelector('[data-testid="titlebar"]')?.getBoundingClientRect()
+    const minTop = titlebarRect && titlebarRect.bottom > 0 ? Math.ceil(titlebarRect.bottom) + 4 : 44
     const maxLeft = Math.max(pad, window.innerWidth - rect.width - pad)
     const maxTop = Math.max(minTop, window.innerHeight - rect.height - pad)
-    const clampedX = Math.min(Math.max(pad, contextMenu.x), maxLeft)
+    const targetX = contextMenu.alignRight ? contextMenu.x - rect.width : contextMenu.x
+    const clampedX = Math.min(Math.max(pad, targetX), maxLeft)
     const clampedY = Math.min(Math.max(minTop, contextMenu.y), maxTop)
     el.style.left = `${clampedX}px`
     el.style.top = `${clampedY}px`
@@ -128,7 +144,7 @@ export function HomePage({
       if (trigger?.isConnected) trigger.focus()
     }
     const popBack = pushBackHandler(closeWithFocus)
-    const onMouseDown = (e: MouseEvent) => {
+    const onOutsideDown = (e: Event) => {
       if (menuRef.current && e.target instanceof Node && menuRef.current.contains(e.target)) return
       close()
     }
@@ -141,14 +157,16 @@ export function HomePage({
     const onScroll = () => close()
     const onResize = () => close()
     const onBlur = () => close()
-    document.addEventListener('mousedown', onMouseDown)
+    document.addEventListener('pointerdown', onOutsideDown)
+    document.addEventListener('mousedown', onOutsideDown)
     document.addEventListener('keydown', onKeyDown)
     window.addEventListener('resize', onResize)
     window.addEventListener('blur', onBlur)
     window.addEventListener('scroll', onScroll, true)
     return () => {
       popBack()
-      document.removeEventListener('mousedown', onMouseDown)
+      document.removeEventListener('pointerdown', onOutsideDown)
+      document.removeEventListener('mousedown', onOutsideDown)
       document.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('resize', onResize)
       window.removeEventListener('blur', onBlur)
@@ -327,6 +345,7 @@ export function HomePage({
                 index={i}
                 onOpen={() => onOpen(s.id)}
                 onContextMenu={(e) => openContextMenu(s, e)}
+                onActionsClick={(e) => openActionsMenu(s, e)}
               />
             ))}
           </div>

@@ -2,6 +2,7 @@ import type { CSSProperties, MouseEvent } from 'react'
 import type { SetWithCount } from '../../../shared/dbTypes'
 import { cardCountLabel } from '../../../shared/plural'
 import { useI18n } from '../../i18n'
+import { isAndroidPlatform } from '../../platform'
 
 const STAGGER_CAP = 8
 
@@ -12,21 +13,26 @@ export function DeckCard({
   set,
   index,
   onOpen,
-  onContextMenu
+  onContextMenu,
+  showActionsButton = isAndroidPlatform(),
+  onActionsClick
 }: {
   set: SetWithCount
   index: number
   onOpen: () => void
   onContextMenu?: (e: MouseEvent<HTMLButtonElement>) => void
+  showActionsButton?: boolean
+  onActionsClick?: (e: MouseEvent<HTMLButtonElement>) => void
 }) {
-  const { lang } = useI18n()
+  const { lang, t } = useI18n()
   const stagger = index < STAGGER_CAP
   const style = stagger ? ({ '--stagger-i': index } as CSSProperties) : undefined
-  return (
+
+  const tile = (
     <button
       type="button"
-      className={`deck deck--t${index % 6}${stagger ? ' deck--stagger' : ''}`}
-      style={style}
+      className={`deck deck--t${index % 6}${!showActionsButton && stagger ? ' deck--stagger' : ''}`}
+      style={showActionsButton ? undefined : style}
       data-testid="deck"
       data-set-id={set.id}
       onClick={onOpen}
@@ -40,5 +46,30 @@ export function DeckCard({
         </span>
       </span>
     </button>
+  )
+
+  if (!showActionsButton) return tile
+
+  return (
+    <div
+      className={`deck-slot${stagger ? ' deck--stagger' : ''}`}
+      style={style}
+      data-testid="deck-slot"
+    >
+      {tile}
+      <button
+        type="button"
+        className="deck__actions-btn"
+        data-testid="deck-actions-btn"
+        aria-label={`${t.setActionsMenu}: ${set.title}`}
+        onClick={onActionsClick}
+      >
+        <svg className="deck__actions-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+          <circle cx="3.5" cy="8" r="1.4" />
+          <circle cx="8" cy="8" r="1.4" />
+          <circle cx="12.5" cy="8" r="1.4" />
+        </svg>
+      </button>
+    </div>
   )
 }

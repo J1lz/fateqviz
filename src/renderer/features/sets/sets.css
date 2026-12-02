@@ -105,6 +105,35 @@
 .deck__clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
 .deck__pill { padding: 2px 14px; background: var(--color-paper); border: var(--border-input); border-radius: var(--radius-button); box-shadow: var(--shadow-press); font: 700 14px/1.4 var(--font-body); }
 
+/* Mobile deck slot + sibling actions trigger button (rendered only when showActionsButton is true). */
+.deck-slot { position: relative; display: flex; min-width: 0; }
+.deck-slot .deck { width: 100%; height: 100%; min-width: 0; min-height: 196px; }
+.deck-slot .deck__inner { grid-template-rows: 46px minmax(76px, 1.2fr) minmax(46px, 1fr); }
+.deck__actions-btn {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  z-index: 2;
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: var(--color-ink);
+  background: var(--color-paper);
+  border: var(--border-input);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-press);
+  cursor: pointer;
+  transition: transform var(--dur-fast) ease-out;
+}
+.deck__actions-btn:hover:not(:disabled) { transform: translate(-1px, -1px); }
+.deck__actions-btn:active:not(:disabled) { transform: translate(1px, 1px); }
+.deck__actions-btn:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
+.deck__actions-icon { width: 18px; height: 18px; fill: currentColor; }
+
 .empty { padding: 32px; text-align: center; background: var(--color-paper); border: var(--border-frame); border-radius: var(--radius-card); box-shadow: var(--shadow-card); display: flex; flex-direction: column; align-items: center; gap: 8px; }
 .empty p { margin: 0; }
 .empty__title { font: 400 24px var(--font-display); }
@@ -144,12 +173,25 @@ textarea { resize: vertical; }
 .note svg { flex: none; width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
 
 /* Dialogs */
-.overlay { position: fixed; inset: 0; z-index: 10; display: grid; place-items: center; padding: 16px; background: color-mix(in srgb, var(--color-shadow) 55%, transparent); }
-.dialog { width: min(480px, 100%); max-height: 100%; overflow: auto; padding: 20px; background: var(--color-paper); border: var(--border-frame); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr);
+  place-items: center;
+  padding:
+    calc(16px + env(safe-area-inset-top, 0px))
+    calc(16px + env(safe-area-inset-right, 0px))
+    calc(16px + env(safe-area-inset-bottom, 0px))
+    calc(16px + env(safe-area-inset-left, 0px));
+  background: color-mix(in srgb, var(--color-shadow) 55%, transparent);
+}
+.dialog { width: min(480px, 100%); max-height: 100%; overflow: auto; overscroll-behavior: contain; padding: 20px; background: var(--color-paper); border: var(--border-frame); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
 .dialog:focus { outline: none; }
 .dialog__title { margin: 0 0 12px; font: 400 22px var(--font-display); }
 .dialog__body { margin: 0 0 16px; overflow-wrap: anywhere; }
-.dialog__actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 16px; }
+.dialog__actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 12px; margin-top: 16px; }
 
 /* Context menu on deck tiles */
 .context-menu {
@@ -186,3 +228,259 @@ textarea { resize: vertical; }
 .context-menu__item:focus-visible { outline: 3px solid var(--color-accent); outline-offset: 2px; }
 .context-menu__item--danger { color: var(--color-error); border-color: var(--color-error); }
 .context-menu__icon { flex: none; width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* Stage A3: Android and mobile touch targets (>= 44x44px) and responsive layout.
+   Desktop (> 768px width, > 500px height, data-platform="desktop") stays untouched. */
+:root[data-platform='android'] .btn,
+:root[data-platform='android'] .pill,
+:root[data-platform='android'] .context-menu__item,
+:root[data-platform='android'] input:not([type='checkbox']):not([type='radio']),
+:root[data-platform='android'] select {
+  min-height: 44px;
+}
+:root[data-platform='android'] .btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+:root[data-platform='android'] .icon-btn {
+  width: 44px;
+  height: 44px;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+@media (max-width: 768px), (max-height: 500px) {
+  .stage {
+    height: auto;
+    min-height: 100%;
+  }
+  .stage__scroll {
+    overflow: visible;
+    scrollbar-gutter: auto;
+  }
+  .orn {
+    display: none;
+  }
+  .btn,
+  .pill,
+  .context-menu__item,
+  input:not([type='checkbox']):not([type='radio']),
+  select {
+    min-height: 44px;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .icon-btn {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+  }
+}
+
+@media (max-height: 500px) {
+  .overlay {
+    padding:
+      calc(10px + env(safe-area-inset-top, 0px))
+      calc(12px + env(safe-area-inset-right, 0px))
+      calc(10px + env(safe-area-inset-bottom, 0px))
+      calc(12px + env(safe-area-inset-left, 0px));
+  }
+  .dialog {
+    padding: 14px 16px;
+  }
+}
+
+@media (max-width: 768px) {
+  .stage {
+    padding: 10px;
+  }
+  .stage__body {
+    padding: 10px 12px 14px;
+    gap: 8px;
+  }
+  .stage__heading {
+    padding: 0;
+    gap: 10px;
+  }
+  .stage__actions {
+    gap: 8px;
+  }
+  .filter-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    max-width: 100%;
+    min-width: 0;
+    padding: 4px 2px 6px;
+    gap: 8px;
+    scrollbar-width: thin;
+  }
+  .pill {
+    flex: none;
+    white-space: nowrap;
+  }
+  .pill__name {
+    max-width: 240px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .grid {
+    grid-template-columns: repeat(auto-fill, minmax(156px, 1fr));
+    gap: 14px;
+    padding: 4px 4px 10px 2px;
+  }
+  .page {
+    gap: 12px;
+  }
+  .page__head {
+    gap: 10px;
+  }
+  .banner--editor {
+    flex: 1 0 100%;
+    width: 100%;
+    padding: 8px 14px;
+    font-size: 20px;
+  }
+  .page__actions {
+    width: 100%;
+    gap: 8px;
+  }
+  .page__actions .btn {
+    padding: 8px 14px;
+    font-size: 14px;
+  }
+  .crow {
+    gap: 8px;
+  }
+  .crow__n {
+    width: auto;
+    min-width: 24px;
+    text-align: left;
+  }
+  .crow__fields {
+    grid-template-columns: 1fr;
+    min-width: 0;
+    width: 100%;
+    flex-basis: 100%;
+  }
+  .crow__media {
+    flex-wrap: wrap;
+  }
+  .crow__thumb-frame {
+    height: 44px;
+  }
+  .crow__actions {
+    margin-left: auto;
+  }
+}
+
+@media (max-width: 480px) {
+  .stage {
+    padding: 8px;
+  }
+  .stage::before {
+    inset: 4px;
+  }
+  .stage::after {
+    inset: 7px;
+  }
+  .stage__body {
+    padding: 8px 10px 12px;
+  }
+  .stage__title {
+    font-size: 24px;
+  }
+  .stage__star {
+    width: 18px;
+    height: 18px;
+  }
+  .stage__scroll {
+    padding: 2px 2px 0;
+    gap: 10px;
+  }
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 4px 4px 8px 2px;
+  }
+  .deck {
+    width: 100%;
+    min-width: 0;
+    padding: 4px;
+  }
+  .deck__inner {
+    grid-template-rows: 12px minmax(64px, 1.2fr) minmax(42px, 1fr);
+  }
+  .deck-slot .deck {
+    min-height: 176px;
+  }
+  .deck-slot .deck__inner {
+    grid-template-rows: 46px minmax(64px, 1.2fr) minmax(42px, 1fr);
+  }
+  .deck__label {
+    padding: 6px;
+    font-size: 14px;
+    line-height: 1.2;
+  }
+  .deck__zone--bottom {
+    padding: 6px 4px 8px;
+  }
+  .deck__pill {
+    padding: 2px 10px;
+    font-size: 12px;
+  }
+  .banner {
+    padding: 8px 14px;
+    font-size: 22px;
+  }
+  .banner--editor {
+    padding: 8px 12px;
+    font-size: 18px;
+  }
+  .page__actions .btn {
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+  .btn--with-badge {
+    padding: 8px 12px;
+    gap: 6px;
+  }
+  .panel {
+    padding: 12px;
+  }
+  .crow {
+    padding: 10px;
+  }
+  .addform__row {
+    flex-direction: column;
+  }
+  .addform__row input,
+  .addform__row .btn {
+    flex: none;
+    min-width: 0;
+    width: 100%;
+  }
+  .overlay {
+    padding:
+      calc(12px + env(safe-area-inset-top, 0px))
+      calc(12px + env(safe-area-inset-right, 0px))
+      calc(12px + env(safe-area-inset-bottom, 0px))
+      calc(12px + env(safe-area-inset-left, 0px));
+  }
+  .dialog {
+    padding: 16px;
+  }
+  .dialog__title {
+    font-size: 20px;
+    margin-bottom: 10px;
+  }
+  .dialog__actions {
+    gap: 8px;
+    margin-top: 12px;
+  }
+}

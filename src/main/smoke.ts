@@ -2040,6 +2040,202 @@ export function runSmoke(win: BrowserWindow, blocked: string[]): void {
     await until(async () => (await count('deck')) === 5)
     a.stage15Audit = stage15Audit
 
+    // Stage A3: real Chromium mobile-viewport layout checks via CDP Emulation.setDeviceMetricsOverride
+    const checkMobileViewport = async (width: number, height: number) => {
+      await wc.debugger.sendCommand('Emulation.setDeviceMetricsOverride', {
+        width,
+        height,
+        deviceScaleFactor: 2,
+        mobile: true
+      })
+      await until(() => js<boolean>(`window.innerWidth === ${width} && window.innerHeight === ${height}`))
+      await wait(80)
+
+      const home = await js<{
+        width: number
+        height: number
+        noHorizOverflow: boolean
+        minBtnHeight: number
+        minPillHeight: number
+        deckCount: number
+        twoColGrid: boolean
+        deckLabelsFlatPaper: boolean
+      }>(`(() => {
+        const probe = document.createElement('div')
+        probe.style.backgroundColor = 'var(--color-paper)'
+        document.body.appendChild(probe)
+        const paperRgb = getComputedStyle(probe).backgroundColor
+        probe.remove()
+
+        const visHeight = (sel) => [...document.querySelectorAll(sel)]
+          .filter((el) => {
+            const s = getComputedStyle(el)
+            const r = el.getBoundingClientRect()
+            return s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && r.height > 0
+          })
+          .map((el) => el.getBoundingClientRect().height)
+
+        const btnH = visHeight('.btn')
+        const pillH = visHeight('.pill')
+        const decks = [...document.querySelectorAll('[data-testid="deck"]')]
+        let twoColGrid = false
+        if (decks.length >= 3) {
+          const r0 = decks[0].getBoundingClientRect()
+          const r1 = decks[1].getBoundingClientRect()
+          const r2 = decks[2].getBoundingClientRect()
+          const grid = document.querySelector('.grid')
+          const cols = grid ? getComputedStyle(grid).gridTemplateColumns.trim().split(' ').filter(Boolean).length : 0
+          twoColGrid = cols === 2 && Math.abs(r0.top - r1.top) <= 2 && r1.left > r0.right && r2.top > r0.bottom
+        }
+        const labels = [...document.querySelectorAll('.deck__label')]
+        const deckLabelsFlatPaper =
+          labels.length > 0 &&
+          labels.every((el) => {
+            const s = getComputedStyle(el)
+            return s.backgroundColor === paperRgb && s.backgroundImage === 'none'
+          })
+
+        return {
+          width: window.innerWidth,
+          height: window.innerHeight,
+          noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+          minBtnHeight: btnH.length ? Math.min(...btnH) : 0,
+          minPillHeight: pillH.length ? Math.min(...pillH) : 0,
+          deckCount: decks.length,
+          twoColGrid,
+          deckLabelsFlatPaper
+        }
+      })()`)
+
+      await click('btn-new-set')
+      await waitFor('dialog')
+      await wait(40)
+      const newSetDialog = await js<{
+        inViewport: boolean
+        noHorizOverflow: boolean
+        minControlHeight: number
+      }>(`(() => {
+        const d = ${q('dialog')}
+        const r = d?.getBoundingClientRect()
+        const controls = d ? [...d.querySelectorAll('.btn, input')] : []
+        const heights = controls.map((el) => el.getBoundingClientRect().height)
+        return {
+          inViewport: !!r && r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1,
+          noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+          minControlHeight: heights.length ? Math.min(...heights) : 0
+        }
+      })()`)
+      await key('Escape')
+      await gone('dialog')
+
+      await js(`[...document.querySelectorAll('[data-testid="deck"]')].find(d => d.textContent.includes(${JSON.stringify(SET_TITLE)})).click()`)
+      await waitFor('editor')
+      await editorLoaded()
+      await wait(60)
+      const editor = await js<{
+        noHorizOverflow: boolean
+        minBtnHeight: number
+        minIconWidth: number
+        minIconHeight: number
+        cardRowStacked: boolean
+        addFormStacked: boolean
+        inputsFlatPaper: boolean
+      }>(`(() => {
+        const probe = document.createElement('div')
+        probe.style.backgroundColor = 'var(--color-paper)'
+        document.body.appendChild(probe)
+        const paperRgb = getComputedStyle(probe).backgroundColor
+        probe.remove()
+
+        const visRects = (sel) => [...document.querySelectorAll(sel)]
+          .filter((el) => {
+            const s = getComputedStyle(el)
+            const r = el.getBoundingClientRect()
+            return s.display !== 'none' && s.visibility !== 'hidden' && r.width > 0 && r.height > 0
+          })
+          .map((el) => el.getBoundingClientRect())
+
+        const btnRects = visRects('.btn')
+        const iconRects = visRects('.icon-btn')
+        const firstRow = document.querySelector('[data-testid="card-row"]')
+        const termEl = firstRow?.querySelector('[data-testid="card-term"]')
+        const defEl = firstRow?.querySelector('[data-testid="card-def"]')
+        let cardRowStacked = false
+        if (termEl && defEl) {
+          const tr = termEl.getBoundingClientRect()
+          const dr = defEl.getBoundingClientRect()
+          cardRowStacked = dr.top >= tr.bottom - 1 && Math.abs(tr.left - dr.left) <= 2 && Math.abs(tr.width - dr.width) <= 2
+        }
+        const addTerm = ${q('add-term')}
+        const addDef = ${q('add-def')}
+        const addBtn = ${q('add-submit')}
+        let addFormStacked = false
+        if (addTerm && addDef && addBtn) {
+          const r1 = addTerm.getBoundingClientRect()
+          const r2 = addDef.getBoundingClientRect()
+          const r3 = addBtn.getBoundingClientRect()
+          addFormStacked = r2.top >= r1.bottom - 1 && r3.top >= r2.bottom - 1
+        }
+        const cardInputs = [...document.querySelectorAll('[data-testid="card-term"], [data-testid="card-def"], [data-testid="add-term"], [data-testid="add-def"]')]
+        const inputsFlatPaper =
+          cardInputs.length >= 4 &&
+          cardInputs.every((el) => {
+            const s = getComputedStyle(el)
+            return s.backgroundColor === paperRgb && s.backgroundImage === 'none'
+          })
+
+        return {
+          noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+          minBtnHeight: btnRects.length ? Math.min(...btnRects.map((r) => r.height)) : 0,
+          minIconWidth: iconRects.length ? Math.min(...iconRects.map((r) => r.width)) : 0,
+          minIconHeight: iconRects.length ? Math.min(...iconRects.map((r) => r.height)) : 0,
+          cardRowStacked,
+          addFormStacked,
+          inputsFlatPaper
+        }
+      })()`)
+
+      await click('btn-delete-set')
+      await waitFor('dialog')
+      await wait(40)
+      const confirmDialog = await js<{
+        inViewport: boolean
+        noHorizOverflow: boolean
+        minBtnHeight: number
+      }>(`(() => {
+        const d = ${q('dialog')}
+        const r = d?.getBoundingClientRect()
+        const btns = d ? [...d.querySelectorAll('.btn')] : []
+        const heights = btns.map((el) => el.getBoundingClientRect().height)
+        return {
+          inViewport: !!r && r.left >= 0 && r.top >= 0 && r.right <= window.innerWidth + 1 && r.bottom <= window.innerHeight + 1,
+          noHorizOverflow: document.documentElement.scrollWidth <= window.innerWidth,
+          minBtnHeight: heights.length ? Math.min(...heights) : 0
+        }
+      })()`)
+      await click('confirm-cancel')
+      await gone('dialog')
+
+      await click('btn-back')
+      await waitFor('home')
+      await homeLoaded()
+      await until(async () => (await count('deck')) === 5)
+
+      return { home, newSetDialog, editor, confirmDialog }
+    }
+
+    const mobileAttachedHere = !wc.debugger.isAttached()
+    if (mobileAttachedHere) wc.debugger.attach('1.3')
+    try {
+      a.mobilePortrait = await checkMobileViewport(360, 800)
+      a.mobileLandscape = await checkMobileViewport(800, 360)
+    } finally {
+      await wc.debugger.sendCommand('Emulation.clearDeviceMetricsOverride').catch(() => undefined)
+      if (mobileAttachedHere && wc.debugger.isAttached()) wc.debugger.detach()
+    }
+    await until(() => js<boolean>('window.innerWidth >= 800 && window.innerHeight >= 560'))
+    await wait(80)
+
     return a
   }
 
