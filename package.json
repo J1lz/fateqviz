@@ -21,7 +21,8 @@
     "smoke:packaged": "node scripts/smoke-packaged.mjs",
     "android:build": "vite build --config vite.android.config.ts",
     "android:sync": "npm run android:build && cap sync android",
-    "android:icons": "node scripts/make-android-icons.mjs"
+    "android:icons": "node scripts/make-android-icons.mjs",
+    "android:release": "node scripts/build-android-release.mjs"
   },
   "devDependencies": {
     "@capacitor/android": "9.0.0",

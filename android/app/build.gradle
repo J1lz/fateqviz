@@ -7,6 +7,28 @@ def junitVersion = rootProject.ext.junitVersion
 def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
+def envStoreFile = System.getenv('FATEQVIZ_KEYSTORE_FILE')?.trim()
+def envStorePassword = System.getenv('FATEQVIZ_KEYSTORE_PASSWORD')
+def envKeyAlias = System.getenv('FATEQVIZ_KEY_ALIAS')?.trim()
+def envKeyPassword = System.getenv('FATEQVIZ_KEY_PASSWORD')
+def hasEnvSigning = [envStoreFile, envStorePassword, envKeyAlias, envKeyPassword].every {
+    it != null && !it.isEmpty()
+}
+
+def keystorePropertiesFile = rootProject.file('keystore.properties')
+def keystoreProps = new Properties()
+if (!hasEnvSigning && keystorePropertiesFile.isFile()) {
+    keystorePropertiesFile.withInputStream { keystoreProps.load(it) }
+}
+
+def signingStoreFilePath = hasEnvSigning ? envStoreFile : keystoreProps.getProperty('storeFile')?.trim()
+def signingStorePassword = hasEnvSigning ? envStorePassword : keystoreProps.getProperty('storePassword')
+def signingKeyAlias = hasEnvSigning ? envKeyAlias : keystoreProps.getProperty('keyAlias')?.trim()
+def signingKeyPassword = hasEnvSigning ? envKeyPassword : keystoreProps.getProperty('keyPassword')
+def hasReleaseSigning = [signingStoreFilePath, signingStorePassword, signingKeyAlias, signingKeyPassword].every {
+    it != null && !it.isEmpty()
+}
+
 android {
     namespace = "com.fateqviz.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -23,8 +45,22 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    if (hasReleaseSigning) {
+        signingConfigs {
+            release {
+                def candidate = new File(signingStoreFilePath)
+                storeFile candidate.isAbsolute() ? candidate : rootProject.file(signingStoreFilePath)
+                storePassword signingStorePassword
+                keyAlias signingKeyAlias
+                keyPassword signingKeyPassword
+            }
+        }
+    }
     buildTypes {
         release {
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }

@@ -2,6 +2,18 @@
 
 All notable changes to Fateqviz are documented in this file.
 
+## 1.0.0-android (2026-12-03)
+
+Android 1.0.0 port with full feature parity to Windows 1.0.0 (Stages A0 to A8).
+
+- **Capacitor 9 shell and strict offline manifest (Stages A0 and A1):** Added standalone Android web build (`vite.android.config.ts`, `capacitor.config.ts`, `minSdk 26` / Android 8.0+, `targetSdk 35`), omitted `android.permission.INTERNET` and storage permissions from `AndroidManifest.xml`, hid desktop window chrome in `TitleBar` on Android, and wired LIFO system Back handling via `@capacitor/app`.
+- **Native Java SQLite engine (Stage A2):** Implemented `FateqvizDb.java` and `FateqvizPlugin.java` over built-in Android `SQLiteDatabase` (WAL, `foreign_keys = ON`, `PRAGMA user_version` migrations, 7-table parity) with shared validation (`src/shared/validate.ts`) and TypeScript bridge (`src/android/dbBridge.ts`) covering all 27 `DbApi` methods.
+- **Mobile responsive UI (Stages A3 and A4):** Adapted Home, Folders, Set Editor, CardRow, Modals, all 5 study modes (including Flashcards touch swipe), Stats, and Settings for portrait (`360x800`) and landscape (`800x360`) screens with safe-area insets, `>= 44px` touch targets, `adjustResize`, and flat `--color-paper` reading areas.
+- **Native offline TTS and Photo Picker media (Stage A5):** Added `FateqvizTts.java` over `android.speech.tts.TextToSpeech` (offline EN/RU voices) and `FateqvizMedia.java` using Android Photo Picker (`PickVisualMedia`), magic-byte/5 MB validation, app-private `filesDir/media/` storage, orphan cleanup, and same-origin `/__fateqviz_media__/` WebView serving.
+- **Cross-platform PKZIP backup, SAF export, and clipboard (Stage A6):** Implemented pure-Java `FateqvizZip.java` and `FateqvizBackup.java` with full `fateqviz-backup` v1 round-trip compatibility with Windows (`.zip` archives with all 7 tables + `media/` and `.pre-restore.*.bak` safety copies), SAF `CreateDocument`/`OpenDocument` flows, and native `ClipboardManager` copy for the AI import prompt.
+- **Adaptive icons, splash screen, and system bars (Stage A7):** Added deterministic `npm run android:icons` generator from `assets/icon-source.png`, light/dark `Theme.SplashScreen` and pre-Android 12 `splash.xml` matching `tokens.css`, and live edge-to-edge status/navigation bar contrast sync without white WebView flash.
+- **Signed minified release APK pipeline and license audit (Stage A8):** Configured R8/ProGuard protection for `MainActivity` and `FateqvizPlugin`, added env-var / gitignored `android/keystore.properties` release signing (`android/keystore.properties.example`), added `npm run android:release` producing verified `dist/Fateqviz-1.0.0-android.apk` (`apksigner verify` + `aapt2` permissions/badging checks), and updated `docs/LICENSES.md`, `THIRD-PARTY-NOTICES.md`, and `README.md` with AndroidX Apache-2.0 notices.
+
 ## 1.0.0 (2026-12-01)
 
 Release milestone (Stages 16, 16a, and 16b).

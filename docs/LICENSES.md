@@ -1,6 +1,6 @@
 # License tracking table
 
-Runtime dependencies: `better-sqlite3` (and `node-addon-api`, which it lists) and `ts-fsrs` (and `@open-spaced-repetition/srs-kit`, which it lists). The three `@fontsource/*` fonts, `react` / `react-dom` / `scheduler`, and the Android runtime Capacitor packages (`@capacitor/core`, `@capacitor/android`, `@capacitor/app`, plus `tslib`) are bundled into their target builds (latin and cyrillic subsets, no runtime network); all other entries (including `@capacitor/cli` and `electron-builder`) are build/test-only `devDependencies` that do NOT ship inside the packaged Windows or Android apps. Check date: 2026-12-02, tool: `license-checker-rseidelsohn` and `package.json`/`LICENSE` inspection.
+Runtime dependencies: `better-sqlite3` (and `node-addon-api`, which it lists) and `ts-fsrs` (and `@open-spaced-repetition/srs-kit`, which it lists). The three `@fontsource/*` fonts, `react` / `react-dom` / `scheduler`, and the Android runtime Capacitor packages (`@capacitor/core`, `@capacitor/android`, `@capacitor/app`, plus `tslib`) are bundled into their target builds (latin and cyrillic subsets, no runtime network); all other entries (including `@capacitor/cli` and `electron-builder`) are build/test-only `devDependencies` that do NOT ship inside the packaged Windows or Android apps. Check date: 2026-12-03 (Stage A8 release audit), tool: `license-checker-rseidelsohn`, `package.json`/`LICENSE`, and Gradle `android/variables.gradle` / `android/app/build.gradle` inspection.
 
 | Name | Version | Type | License | Link | Checked on | Used in stage |
 |---|---|---|---|---|---|---|
@@ -53,3 +53,19 @@ Build-only tools (`electron-builder`, `@capacitor/cli` and their transitive help
 `better-sqlite3` 13.2.0 ships N-API prebuilt binaries (`prebuilds/win32-x64.node`) and embeds SQLite 3.54.1, which is public domain. The same binary loads in plain Node 24 (Vitest) and Electron 45.3.2, so `@electron/rebuild` is not used (`npmRebuild: false` in `electron-builder.yml`). In Stage 16, `better-sqlite3` and `.node` binaries are unpacked from `app.asar` via `asarUnpack` into `resources/app.asar.unpacked/`.
 
 Electron bundles Chromium and other components under their own licenses (`LICENSE.electron.txt` and `LICENSES.chromium.html` in the packaged app root alongside `THIRD-PARTY-NOTICES.md` and `LICENSE.fateqviz.txt`).
+
+## Android native runtime libraries (Apache-2.0)
+
+In addition to the MIT Capacitor runtime packages (`@capacitor/core`, `@capacitor/android`, `@capacitor/app`) and `tslib` (`0BSD`), the Android APK compiles and links the following AndroidX runtime libraries declared in `android/app/build.gradle`, `android/variables.gradle`, and `@capacitor/android`. All runtime AndroidX libraries are licensed under Apache-2.0. SQLite, Storage Access Framework, Photo Picker, `java.util.zip`, `TextToSpeech`, and `ClipboardManager` come directly from the Android OS platform SDK.
+
+| Library | Version | Type | License | Link | Checked on | Used in stage |
+|---|---|---|---|---|---|---|
+| androidx.appcompat:appcompat | 1.8.0 | AndroidX runtime | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/appcompat | 2026-12-03 | A0, A8 |
+| androidx.coordinatorlayout:coordinatorlayout | 1.3.0 | AndroidX runtime | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/coordinatorlayout | 2026-12-03 | A0, A8 |
+| androidx.core:core | 1.19.1 | AndroidX runtime | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/core | 2026-12-03 | A0, A7, A8 |
+| androidx.core:core-splashscreen | 1.2.0 | AndroidX runtime | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/core | 2026-12-03 | A0, A7, A8 |
+| androidx.activity:activity | 1.13.0 | AndroidX runtime | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/activity | 2026-12-03 | A0, A5, A7, A8 |
+| androidx.fragment:fragment | 1.9.1 | AndroidX runtime | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/fragment | 2026-12-03 | A0, A8 |
+| androidx.webkit:webkit | 1.17.1 | AndroidX runtime | Apache-2.0 | https://developer.android.com/jetpack/androidx/releases/webkit | 2026-12-03 | A0, A8 |
+
+Gradle test-only dependencies (`junit:junit` 4.13.2 under EPL-1.0, `androidx.test.ext:junit` 1.3.0 under Apache-2.0, and `androidx.test.espresso:espresso-core` 3.7.0 under Apache-2.0) are declared as `testImplementation` / `androidTestImplementation` only and do NOT ship in the release APK.

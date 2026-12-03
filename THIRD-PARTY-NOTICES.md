@@ -621,3 +621,7 @@ better-sqlite3 embeds the SQLite library, which is in the public domain (https:/
 ## Electron and Chromium
 
 Electron and Chromium license files (LICENSE.electron.txt, LICENSES.chromium.html) ship with the release build next to the executable.
+
+## AndroidX and Android SDK (manual section)
+
+The Android APK bundles AndroidX runtime libraries declared in `android/app/build.gradle` and `android/variables.gradle` (`androidx.appcompat`, `androidx.coordinatorlayout`, `androidx.core`, `androidx.core:core-splashscreen`, `androidx.activity`, `androidx.fragment`, `androidx.webkit`), all licensed under Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0). SQLite, Storage Access Framework, Photo Picker, `java.util.zip`, `TextToSpeech`, and `ClipboardManager` are provided by the Android OS SDK. Gradle test libraries (`junit`, `androidx.test.ext:junit`, `androidx.test.espresso:espresso-core`) are test-only and do not ship in the APK.

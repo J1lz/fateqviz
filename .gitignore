@@ -14,3 +14,7 @@ desktop.ini
 *.db-shm
 backups/
 .idea/
+android/keystore.properties
+keystore.properties
+*.keystore
+*.jks
