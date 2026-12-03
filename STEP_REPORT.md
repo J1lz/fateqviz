@@ -1,3 +1,40 @@
+# Этап A8a: Безопасная работа с локальным `android/keystore.properties` и правка документации
+
+## Причина и что сделано
+- **Причина**: в этапе A8 тест `tests/androidRelease.test.ts` проверял `existsSync('android/keystore.properties') === false`, сканировал рабочее дерево на `keystore.properties` и запускал `scripts/build-android-release.mjs` без изоляции от `android/keystore.properties`. При создании пользователем поддерживаемого локального gitignored-файла `android/keystore.properties` автотесты `npm test` падали бы или запускали `android:sync` и Gradle до таймаута.
+- **`scripts/build-android-release.mjs`**: добавлено переопределение пути файла свойств через опциональную переменную окружения `FATEQVIZ_KEYSTORE_PROPERTIES_FILE` (по умолчанию `android/keystore.properties`; относительный путь разрешается от корня репозитория). Поведение при незаданной переменной не изменилось: приоритет переменных `FATEQVIZ_KEYSTORE_*` сохранен, пароли и секреты не выводятся.
+- **`tests/androidRelease.test.ts`**:
+  - В проверке `.gitignore` и секретов добавлены проверки `git check-ignore --no-index -q` (для `android/keystore.properties`, `keystore.properties`, `*.keystore`, `*.jks`) и `git ls-files -z` (ноль отслеживаемых в git ключей и `keystore.properties`). Сканирование рабочего дерева по-прежнему запрещает `*.keystore` и `*.jks` внутри репозитория, но допускает локальный gitignored-файл `android/keystore.properties`.
+  - В тесте быстрого отказа `scripts/build-android-release.mjs` для `missingRun` и `partialRun` передается `FATEQVIZ_KEYSTORE_PROPERTIES_FILE` на гарантированно несуществующий путь в `os.tmpdir()`.
+  - Добавлена проверка временных `.properties`-файлов в `os.tmpdir()` (с очисткой в `finally`): неполный набор ключей и отсутствующий `storeFile` с фиктивными паролями завершаются ненулевым кодом быстро, выводят понятную ошибку и не печатают пароли в stdout/stderr.
+- **Документация (`android/keystore.properties.example`, `README.md`, `docs/CHECKLIST.md`)**:
+  - В `android/keystore.properties.example` добавлен комментарий про использование `/` или экранированного `\\` в `storeFile` на Windows из-за правил экранирования Java `.properties`.
+  - В `README.md` (`Requirements:`) уточнено `Android SDK Platform 37 / Target 35 / Build-Tools` в соответствии с `android/variables.gradle`.
+  - В `docs/CHECKLIST.md` под `## Stage A8` добавлен отмеченный пункт о Stage A8a.
+
+## Результаты тестов и проверок (выполнено)
+- База до изменений (`npm test`, вне песочницы): `Test Files 38 passed (38)`, `Tests 462 passed (462)`, `32.28s` (`smoke.test.ts` `32101ms`).
+- `npm run typecheck`: чисто (`0` ошибок).
+- Целевой прогон `npx vitest run tests/androidRelease.test.ts tests/release.test.ts tests/safety.test.ts tests/identity.test.ts`: `Test Files 4 passed (4)`, `Tests 28 passed (28)`, `659ms`.
+- Практическая проверка сосуществования с временным `android/keystore.properties` (указывающим на существующий временный файл в `%TEMP%` со всеми 4 полями): `git status -s -- android/keystore.properties` пустой (игнорируется git), `npx vitest run tests/androidRelease.test.ts` прошел за `452ms` (`Test Files 1 passed (1)`, `Tests 7 passed (7)`) без запуска Gradle; после `finally` подтверждено `Test-Path android/keystore.properties` = `False`, временный файл удален, `git status -s` не содержит `keystore.properties`.
+- Полный Windows `npm test` три раза подряд (вне песочницы):
+  1. `Test Files 38 passed (38)`, `Tests 462 passed (462)`, `32.06s` (`smoke.test.ts` `31876ms`).
+  2. `Test Files 38 passed (38)`, `Tests 462 passed (462)`, `32.37s` (`smoke.test.ts` `32181ms`).
+  3. `Test Files 38 passed (38)`, `Tests 462 passed (462)`, `32.27s` (`smoke.test.ts` `32091ms`).
+- Аудит чистоты: `0` длинных тире (`\u2014`) и `0` запрещенных брендов во всех измененных файлах, `0` оставшихся процессов `electron`/`node`/`java` этого проекта, `git status -s` и `git diff --stat` строго в рамках этапа A8a; коммиты и git-бандлы не создавались.
+
+## Выполнено и только прочитано
+- Выполнено: снимок `%APPDATA%\Fateqviz` до и после, базовый `npm test`, правки `scripts/build-android-release.mjs`, `tests/androidRelease.test.ts`, `android/keystore.properties.example`, `README.md`, `docs/CHECKLIST.md`, `STEP_REPORT.md`, `npm run typecheck`, целевой `vitest`, проверка сосуществования с временным `android/keystore.properties` и его удалением, `npm test` x3 подряд, проверка процессов, аудит длинных тире и `git status -s` / `git diff --stat`.
+- Только прочитано: `AGENTS.md`, `docs/PLAN.md`, `android/variables.gradle`.
+- Не проверялось: реальная сборка подписанного APK с личным keystore пользователя (`npm run android:release`) и установка на смартфон (остаются на ручную проверку пользователя из чеклиста этапа A8).
+
+## Реальная папка данных до и после
+- `%APPDATA%\Fateqviz` до: `COUNT=79`, `LIST_HASH=e1e1878e7a1de6159c36e351e728db604f2e84ed9fa253f2c9bb473f4ccacda5`, `DB_SHA256=aac6fa597119034eb2e21f96399f114433699dda05d2dbf4a6296e9a3c0c83fa`.
+- `%APPDATA%\Fateqviz` после: `COUNT=79`, `LIST_HASH=e1e1878e7a1de6159c36e351e728db604f2e84ed9fa253f2c9bb473f4ccacda5`, `DB_SHA256=aac6fa597119034eb2e21f96399f114433699dda05d2dbf4a6296e9a3c0c83fa`.
+- Полностью идентичны.
+
+---
+
 # Этап A8: Релизная подпись APK, R8/ProGuard, аудит лицензий и документация (Android 1.0.0)
 
 ## Что сделано

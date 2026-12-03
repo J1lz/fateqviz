@@ -99,7 +99,7 @@ Download the signed [`Fateqviz-1.0.0-android.apk`](https://github.com/J1lz/fateq
 
 AI agents: read AGENTS.md first.
 
-Requirements: Node.js 24+ on Windows 11 (plus Android Studio JBR and Android SDK Platform 35 / Build-Tools for Android APK builds).
+Requirements: Node.js 24+ on Windows 11 (plus Android Studio JBR and Android SDK Platform 37 / Target 35 / Build-Tools for Android APK builds).
 
 ```powershell
 npm install             # install dependencies

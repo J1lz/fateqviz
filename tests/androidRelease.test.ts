@@ -1,5 +1,6 @@
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
@@ -26,7 +27,7 @@ function findRepoFiles(dir: string, predicate: (rel: string) => boolean, relBase
 }
 
 describe('Stage A8: Android release signing, ProGuard, notices, and docs', () => {
-  it('gitignore rules exclude keystores and keystore.properties, example exists, and no secrets exist in repo', () => {
+  it('gitignore rules exclude keystores and keystore.properties, example exists, and no secrets are tracked or keystores stored in repo', () => {
     const rootIgnore = read('.gitignore')
     for (const pattern of ['android/keystore.properties', 'keystore.properties', '*.keystore', '*.jks']) {
       expect(rootIgnore, `.gitignore ${pattern}`).toMatch(new RegExp(`^${pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'))
@@ -39,6 +40,34 @@ describe('Stage A8: Android release signing, ProGuard, notices, and docs', () =>
       )
     }
 
+    for (const ignoredPath of [
+      'android/keystore.properties',
+      'keystore.properties',
+      'release.keystore',
+      'android/release.keystore',
+      'release.jks',
+      'android/release.jks'
+    ]) {
+      const checkIgnore = spawnSync('git', ['check-ignore', '--no-index', '-q', '--', ignoredPath], {
+        cwd: root,
+        encoding: 'utf8'
+      })
+      expect(checkIgnore.error).toBeUndefined()
+      expect(checkIgnore.status, `git check-ignore ${ignoredPath}`).toBe(0)
+    }
+
+    const lsFiles = spawnSync('git', ['ls-files', '-z'], {
+      cwd: root,
+      encoding: 'utf8'
+    })
+    expect(lsFiles.error).toBeUndefined()
+    expect(lsFiles.status).toBe(0)
+    const trackedSecrets = (lsFiles.stdout ?? '')
+      .split('\0')
+      .filter(Boolean)
+      .filter((rel) => /\.(keystore|jks)$/i.test(rel) || /(^|\/)keystore\.properties$/i.test(rel))
+    expect(trackedSecrets).toEqual([])
+
     const examplePath = resolve(root, 'android/keystore.properties.example')
     expect(existsSync(examplePath)).toBe(true)
     const example = read('android/keystore.properties.example')
@@ -48,14 +77,8 @@ describe('Stage A8: Android release signing, ProGuard, notices, and docs', () =>
     expect(example.toLowerCase()).toContain('outside')
     expect(example).toContain('CHANGE_ME')
 
-    expect(existsSync(resolve(root, 'android/keystore.properties'))).toBe(false)
-    expect(existsSync(resolve(root, 'keystore.properties'))).toBe(false)
-
-    const forbiddenSecrets = findRepoFiles(
-      root,
-      (rel) => /\.(keystore|jks)$/i.test(rel) || /(^|\/)keystore\.properties$/i.test(rel)
-    )
-    expect(forbiddenSecrets).toEqual([])
+    const forbiddenKeystores = findRepoFiles(root, (rel) => /\.(keystore|jks)$/i.test(rel))
+    expect(forbiddenKeystores).toEqual([])
   })
 
   it('android/app/build.gradle configures release signing via env vars and keystore.properties, minifyEnabled true, and version parity', () => {
@@ -103,10 +126,20 @@ describe('Stage A8: Android release signing, ProGuard, notices, and docs', () =>
     delete cleanEnv.FATEQVIZ_KEYSTORE_PASSWORD
     delete cleanEnv.FATEQVIZ_KEY_ALIAS
     delete cleanEnv.FATEQVIZ_KEY_PASSWORD
+    delete cleanEnv.FATEQVIZ_KEYSTORE_PROPERTIES_FILE
+
+    const missingPropsFile = join(
+      tmpdir(),
+      `fateqviz-nonexistent-keystore-${process.pid}-${Date.now()}.properties`
+    )
+    const isolatedEnv: NodeJS.ProcessEnv = {
+      ...cleanEnv,
+      FATEQVIZ_KEYSTORE_PROPERTIES_FILE: missingPropsFile
+    }
 
     const missingRun = spawnSync(process.execPath, [resolve(root, 'scripts/build-android-release.mjs')], {
       cwd: root,
-      env: cleanEnv,
+      env: isolatedEnv,
       encoding: 'utf8',
       timeout: 10000
     })
@@ -117,7 +150,7 @@ describe('Stage A8: Android release signing, ProGuard, notices, and docs', () =>
 
     const dummySecret = 'SECRET_SHOULD_NEVER_PRINT_847291'
     const partialEnv: NodeJS.ProcessEnv = {
-      ...cleanEnv,
+      ...isolatedEnv,
       FATEQVIZ_KEYSTORE_PASSWORD: dummySecret
     }
     const partialRun = spawnSync(process.execPath, [resolve(root, 'scripts/build-android-release.mjs')], {
@@ -130,6 +163,61 @@ describe('Stage A8: Android release signing, ProGuard, notices, and docs', () =>
     const partialOutput = `${partialRun.stdout ?? ''}\n${partialRun.stderr ?? ''}`
     expect(partialOutput).toContain('Incomplete signing environment variables')
     expect(partialOutput).not.toContain(dummySecret)
+
+    const tempPropsDir = mkdtempSync(join(tmpdir(), 'fateqviz-a8a-props-'))
+    try {
+      const incompleteSecret = 'PROP_SECRET_INCOMPLETE_918273'
+      const incompletePropsPath = join(tempPropsDir, 'incomplete.properties')
+      writeFileSync(
+        incompletePropsPath,
+        `storeFile=${join(tempPropsDir, 'missing.keystore').replace(/\\/g, '/')}\nstorePassword=${incompleteSecret}\n`,
+        'utf8'
+      )
+      const incompletePropsRun = spawnSync(process.execPath, [resolve(root, 'scripts/build-android-release.mjs')], {
+        cwd: root,
+        env: {
+          ...cleanEnv,
+          FATEQVIZ_KEYSTORE_PROPERTIES_FILE: incompletePropsPath
+        },
+        encoding: 'utf8',
+        timeout: 10000
+      })
+      expect(incompletePropsRun.status).not.toBe(0)
+      const incompletePropsOut = `${incompletePropsRun.stdout ?? ''}\n${incompletePropsRun.stderr ?? ''}`
+      expect(incompletePropsOut).toContain('Missing keys: keyAlias, keyPassword')
+      expect(incompletePropsOut).not.toContain(incompleteSecret)
+
+      const missingStoreSecret = 'PROP_SECRET_MISSING_STORE_554433'
+      const missingKeySecret = 'PROP_SECRET_MISSING_KEY_667788'
+      const missingStorePropsPath = join(tempPropsDir, 'missing-store.properties')
+      const missingKeystorePath = join(tempPropsDir, 'does-not-exist.keystore')
+      writeFileSync(
+        missingStorePropsPath,
+        [
+          `storeFile=${missingKeystorePath.replace(/\\/g, '/')}`,
+          `storePassword=${missingStoreSecret}`,
+          'keyAlias=fateqviz',
+          `keyPassword=${missingKeySecret}`
+        ].join('\n'),
+        'utf8'
+      )
+      const missingStoreRun = spawnSync(process.execPath, [resolve(root, 'scripts/build-android-release.mjs')], {
+        cwd: root,
+        env: {
+          ...cleanEnv,
+          FATEQVIZ_KEYSTORE_PROPERTIES_FILE: missingStorePropsPath
+        },
+        encoding: 'utf8',
+        timeout: 10000
+      })
+      expect(missingStoreRun.status).not.toBe(0)
+      const missingStoreOut = `${missingStoreRun.stdout ?? ''}\n${missingStoreRun.stderr ?? ''}`
+      expect(missingStoreOut).toContain('does not exist')
+      expect(missingStoreOut).not.toContain(missingStoreSecret)
+      expect(missingStoreOut).not.toContain(missingKeySecret)
+    } finally {
+      rmSync(tempPropsDir, { recursive: true, force: true })
+    }
   })
 
   it('docs/LICENSES.md and THIRD-PARTY-NOTICES.md document AndroidX Apache-2.0 and Capacitor runtime packages', () => {

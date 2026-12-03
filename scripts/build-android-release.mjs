@@ -77,6 +77,18 @@ function printSigningSetupHelp() {
   )
 }
 
+function resolveKeystorePropertiesPath() {
+  const raw = process.env.FATEQVIZ_KEYSTORE_PROPERTIES_FILE?.trim() ?? ''
+  if (!raw) {
+    return {
+      propsPath: join(androidDir, 'keystore.properties'),
+      propsLabel: 'android/keystore.properties'
+    }
+  }
+  const propsPath = isAbsolute(raw) ? raw : resolve(root, raw)
+  return { propsPath, propsLabel: propsPath }
+}
+
 function validateSigningConfig() {
   const envValues = Object.fromEntries(SIGNING_ENV_KEYS.map((k) => [k, process.env[k] ?? '']))
   const anyEnvSet = SIGNING_ENV_KEYS.some((k) => envValues[k].length > 0)
@@ -102,7 +114,7 @@ function validateSigningConfig() {
     }
   }
 
-  const propsPath = join(androidDir, 'keystore.properties')
+  const { propsPath, propsLabel } = resolveKeystorePropertiesPath()
   if (!existsSync(propsPath) || !statSync(propsPath).isFile()) {
     console.error('[android:release] Missing Android release signing configuration.')
     printSigningSetupHelp()
@@ -113,7 +125,7 @@ function validateSigningConfig() {
   const requiredProps = ['storeFile', 'storePassword', 'keyAlias', 'keyPassword']
   const missingProps = requiredProps.filter((k) => !props[k] || props[k].trim().length === 0)
   if (missingProps.length > 0) {
-    console.error(`[android:release] Incomplete android/keystore.properties. Missing keys: ${missingProps.join(', ')}`)
+    console.error(`[android:release] Incomplete ${propsLabel}. Missing keys: ${missingProps.join(', ')}`)
     printSigningSetupHelp()
     process.exit(1)
   }
@@ -121,7 +133,7 @@ function validateSigningConfig() {
   const storeFileRaw = props.storeFile.trim()
   const storePath = isAbsolute(storeFileRaw) ? storeFileRaw : resolve(androidDir, storeFileRaw)
   if (!existsSync(storePath) || !statSync(storePath).isFile()) {
-    fail(`Keystore file from android/keystore.properties does not exist: ${storePath}`)
+    fail(`Keystore file from ${propsLabel} does not exist: ${storePath}`)
   }
 
   return {
